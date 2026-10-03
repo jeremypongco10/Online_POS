@@ -103,6 +103,12 @@ class PermissionSeeder extends Seeder
         // able to authorize their own refund.
         'returns.approve' => ['Approve Returns', 'Can approve a pending return, issuing the refund and restocking inventory'],
 
+        // Utang (charge to account). Approving a charge lets a customer leave
+        // without paying, so it sits with supervisors; collecting a payment is
+        // taking money in, which any cashier does.
+        'credit.approve' => ['Approve Charge Sales', 'Can approve a sale charged to a customer account (utang) at the register'],
+        'credit.collect' => ['Collect Account Payments', 'Can receive a payment toward a customer account balance'],
+
         'audit.view' => ['View Audit Trail', 'Can view the audit trail of who did what, and when'],
 
         // Deliberately one flat permission, not view/manage — there's no

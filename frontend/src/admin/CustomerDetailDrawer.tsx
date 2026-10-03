@@ -22,6 +22,7 @@ import { useAuth } from '../auth/AuthContext';
 import { formatMoney } from '../pos/format';
 import { currencySymbol, formatDate, formatDateTime } from '../regional';
 import { CustomerAvatar, CustomerActivityBadge } from './CustomerBadges';
+import { CustomerAccountSection } from './CustomerAccountSection';
 
 interface Props {
   customer: CustomerDirectoryRow | null;
@@ -184,6 +185,11 @@ export function CustomerDetailDrawer({ customer, pointsVisible, lapsedDays, onCl
                   Customer since {formatDate(c.created_at, currency)}
                   {c.last_visit ? ` · last visit ${formatDate(c.last_visit, currency)}` : ' · no purchases yet'}
                 </Typography>
+              </Box>
+
+              <Box>
+                <SectionLabel>Utang account</SectionLabel>
+                <CustomerAccountSection customerId={c.id} onChanged={onChanged} />
               </Box>
 
               <Box>

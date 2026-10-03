@@ -124,7 +124,7 @@ export function ReturnsScreen() {
   useBarcodeScanner((code) => setQ(code), selected === null);
 
   const methodName = (code: string | null) =>
-    code ? (methods.find((m) => m.code.toLowerCase() === code.toLowerCase())?.name ?? (code === 'cash' ? 'Cash' : code === 'exchange' ? 'Exchange credit' : code.toUpperCase())) : '—';
+    code ? (methods.find((m) => m.code.toLowerCase() === code.toLowerCase())?.name ?? (code === 'cash' ? 'Cash' : code === 'exchange' ? 'Exchange credit' : code === 'charge' ? 'Charged to account' : code.toUpperCase())) : '—';
 
   const activeRange = RANGES.find((r) =>
     r.days === null ? !dateFrom && !dateTo : dateTo === iso(new Date()) && dateFrom === iso(new Date(Date.now() - r.days * 86_400_000))

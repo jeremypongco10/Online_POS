@@ -168,6 +168,9 @@ $routes->group('api/v1', ['namespace' => 'App\Controllers\Api\V1'], static funct
             $routes->get('directory', 'CustomersController::directory', ['filter' => 'permission:customers.view']);
             $routes->get('directory/summary', 'CustomersController::directorySummary', ['filter' => 'permission:customers.view']);
             $routes->get('(:num)/purchases', 'CustomersController::purchases/$1', ['filter' => 'permission:customers.view']);
+            // Utang: the account (balance, limit, history) and payments toward it.
+            $routes->get('(:num)/account', 'CustomersController::account/$1', ['filter' => 'permission:customers.view']);
+            $routes->post('(:num)/payments', 'CustomersController::receivePayment/$1', ['filter' => 'permission:credit.collect']);
             $routes->get('(:num)', 'CustomersController::show/$1', ['filter' => 'permission:customers.view']);
             $routes->post('', 'CustomersController::create', ['filter' => 'permission:customers.create']);
             $routes->put('(:num)', 'CustomersController::update/$1', ['filter' => 'permission:customers.update']);

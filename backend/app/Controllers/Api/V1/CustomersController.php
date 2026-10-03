@@ -27,8 +27,42 @@ class CustomersController extends BaseCrudController
      * auto-grant: the customer itself is already created successfully by
      * this point, so a bug here must never turn that into an error.
      */
+    /**
+     * A credit limit decides how much a customer may leave owing, so only
+     * someone who can approve charges (credit.approve) may set or change it
+     * — a cashier who can edit a customer's details must not be able to
+     * raise the limit and then charge against it.
+     */
+    private function creditLimitChangeAllowed(?object $existing): bool
+    {
+        $payload = $this->payload();
+        if (! array_key_exists('credit_limit', $payload)) {
+            return true;
+        }
+        $new = round((float) $payload['credit_limit'], 2);
+        $old = $existing ? round((float) $existing->credit_limit, 2) : 0.0;
+
+        return $new === $old || Services::authContext()->hasPermission('credit.approve');
+    }
+
+    public function update($id = null)
+    {
+        $existing = $this->applyScope()->find($id);
+        if ($existing && ! $this->creditLimitChangeAllowed($existing)) {
+            return $this->forbidden('Only a supervisor or manager can change a credit limit');
+        }
+        if ($existing && array_key_exists('credit_limit', $this->payload()) && (float) $this->payload()['credit_limit'] < 0) {
+            return $this->validationFail(['credit_limit' => "A credit limit can't be negative."]);
+        }
+
+        return parent::update($id);
+    }
+
     public function create()
     {
+        if (! $this->creditLimitChangeAllowed(null)) {
+            return $this->forbidden('Only a supervisor or manager can set a credit limit');
+        }
         $response = parent::create();
         $body = json_decode($response->getBody(), true);
 
@@ -66,6 +100,7 @@ class CustomersController extends BaseCrudController
         $builder = $this->directoryQuery($showPoints)
             ->select('c.id, c.customer_code, c.first_name, c.last_name, c.name, c.email, c.mobile, c.address, c.is_active, c.created_at, '
                 . 'lc.card_number, COALESCE(st.visits, 0) AS visits, COALESCE(st.spent, 0) AS bought, COALESCE(rf.refunded, 0) AS refunded, '
+                . 'COALESCE(ac.balance, 0) AS balance, c.credit_limit, '
                 . 'COALESCE(st.spent, 0) - COALESCE(rf.refunded, 0) AS spent, st.last_visit'
                 . ($showPoints ? ', COALESCE(pt.points, 0) AS points' : ', NULL AS points'), false);
 
@@ -85,6 +120,7 @@ class CustomersController extends BaseCrudController
             'points' => $showPoints ? 'points' : 'c.name',
             'spent' => 'spent',
             'visits' => 'visits',
+            'balance' => 'balance',
             'last_visit' => 'st.last_visit',
             'created_at' => 'c.created_at',
             default => 'c.name',
@@ -114,7 +150,8 @@ class CustomersController extends BaseCrudController
                 . "COALESCE(SUM(CASE WHEN c.created_at >= " . $this->db()->escape($monthStart) . " THEN 1 ELSE 0 END), 0) AS new_this_month, "
                 . "COALESCE(SUM(CASE WHEN st.visits IS NULL THEN 1 ELSE 0 END), 0) AS never_bought, "
                 . "COALESCE(SUM(CASE WHEN st.last_visit < " . $this->db()->escape($lapsedBefore) . " THEN 1 ELSE 0 END), 0) AS lapsed, "
-                . "COALESCE(SUM(st.spent), 0) - COALESCE(SUM(rf.refunded), 0) AS spent_total, COALESCE(SUM(rf.refunded), 0) AS refunded_total"
+                . "COALESCE(SUM(st.spent), 0) - COALESCE(SUM(rf.refunded), 0) AS spent_total, COALESCE(SUM(rf.refunded), 0) AS refunded_total, "
+                . "COALESCE(SUM(CASE WHEN ac.balance > 0 THEN ac.balance ELSE 0 END), 0) AS receivable, COALESCE(SUM(CASE WHEN ac.balance > 0 THEN 1 ELSE 0 END), 0) AS owing"
                 . ($showPoints
                     ? ", COALESCE(SUM(CASE WHEN pt.points > 0 THEN 1 ELSE 0 END), 0) AS with_points, COALESCE(SUM(CASE WHEN pt.points > 0 THEN pt.points ELSE 0 END), 0) AS points_outstanding"
                     : ', 0 AS with_points, 0 AS points_outstanding'), false)
@@ -132,11 +169,139 @@ class CustomersController extends BaseCrudController
             'lapsed_days' => self::LAPSED_DAYS,
             'spent_total' => (string) $row->spent_total,
             'refunded_total' => (string) $row->refunded_total,
+            // Utang: total owed to the business, how many owe it, and how old it is.
+            'receivable' => (string) $row->receivable,
+            'owing' => (int) $row->owing,
+            'aging' => $this->companyAging(),
             'with_points' => (int) $row->with_points,
             'points_outstanding' => (int) $row->points_outstanding,
             'points_visible' => $showPoints,
             'company_name' => $company->trade_name ?? null,
         ]);
+    }
+
+    /**
+     * GET /api/v1/customers/{id}/account — their utang account: what they
+     * owe, their limit and what's still available, how old the debt is,
+     * and the latest entries (charges and payments) with names attached.
+     */
+    public function account($id = null)
+    {
+        $customer = $this->applyScope()->find($id);
+        if (! $customer) {
+            return $this->notFound();
+        }
+
+        $accounts = Services::customerAccounts();
+        $balance = $accounts->balance((int) $id);
+        $limit = (float) $customer->credit_limit;
+
+        $entries = $this->db()->table('customer_account_entries e')
+            ->select('e.id, e.type, e.amount, e.balance_after, e.method, e.reference, e.notes, e.created_at, e.sale_id, '
+                . 'sa.invoice_number, s.name AS store_name, u.name AS created_by_name, ap.name AS approved_by_name')
+            ->join('sales sa', 'sa.id = e.sale_id', 'left')
+            ->join('stores s', 's.id = e.store_id', 'left')
+            ->join('users u', 'u.id = e.created_by', 'left')
+            ->join('users ap', 'ap.id = e.approved_by', 'left')
+            ->where('e.customer_id', (int) $id)
+            ->orderBy('e.id', 'DESC')
+            ->limit(50)
+            ->get()->getResult();
+
+        return $this->ok([
+            'customer_id' => (int) $id,
+            'name' => $customer->name,
+            'balance' => $balance,
+            'credit_limit' => $limit,
+            'available' => max(0, round($limit - $balance, 2)),
+            'aging' => $accounts->aging((int) $id, $balance),
+            'entries' => $entries,
+        ]);
+    }
+
+    /**
+     * POST /api/v1/customers/{id}/payments
+     * body: { amount, method, reference?, notes?, cash_session_id? }
+     *
+     * A payment toward the customer's utang. At the POS a cash payment names
+     * the cashier's open drawer session, so it lands in that drawer's
+     * expected cash; the Back Office records GCash, bank and other payments
+     * (no drawer). Never more than they owe.
+     */
+    public function receivePayment($id = null)
+    {
+        $customer = $this->applyScope()->find($id);
+        if (! $customer) {
+            return $this->notFound();
+        }
+
+        $payload = $this->request->getJSON(true) ?? [];
+        $auth = Services::authContext();
+        $amount = round((float) ($payload['amount'] ?? 0), 2);
+        $method = strtolower(trim((string) ($payload['method'] ?? 'cash')));
+
+        if ($amount <= 0) {
+            return $this->validationFail(['amount' => 'Enter how much the customer is paying.']);
+        }
+        $accounts = Services::customerAccounts();
+        $balance = $accounts->balance((int) $id);
+        if ($balance <= 0) {
+            return $this->apiFail("{$customer->name} doesn't owe anything.", 422);
+        }
+        if ($amount > $balance + 0.005) {
+            return $this->validationFail(['amount' => 'That is more than they owe (' . number_format($balance, 2) . ').']);
+        }
+
+        $activeMethods = model(\App\Models\PaymentMethodModel::class)->where('company_id', $auth->companyId)->where('is_active', 1)->findColumn('code') ?: [];
+        if (! in_array($method, array_map('strtolower', $activeMethods), true)) {
+            return $this->validationFail(['method' => 'Pick a payment method.']);
+        }
+
+        // A drawer only when the payment is taken at a register.
+        $sessionId = null;
+        $storeId = null;
+        if (! empty($payload['cash_session_id'])) {
+            $session = model(\App\Models\CashSessionModel::class)->find((int) $payload['cash_session_id']);
+            if (! $session || $session->status !== 'open' || (int) $session->user_id !== $auth->userId) {
+                return $this->apiFail('Open your POS terminal before taking a payment.', 422);
+            }
+            $register = model(\App\Models\RegisterModel::class)->find((int) $session->register_id);
+            $storeId = $register ? (int) $register->store_id : null;
+            $sessionId = $method === 'cash' ? (int) $session->id : null;
+        }
+
+        $db = $this->db();
+        $db->transStart();
+        $entryId = $accounts->record([
+            'company_id' => (int) $auth->companyId,
+            'customer_id' => (int) $id,
+            'store_id' => $storeId,
+            'type' => \App\Libraries\CustomerAccountService::TYPE_PAYMENT,
+            'amount' => -$amount,
+            'method' => $method,
+            'reference' => trim((string) ($payload['reference'] ?? '')) ?: null,
+            'cash_session_id' => $sessionId,
+            'notes' => trim((string) ($payload['notes'] ?? '')) ?: null,
+            'created_by' => $auth->userId,
+        ]);
+        $db->transComplete();
+
+        if ($entryId === false || $db->transStatus() === false) {
+            return $this->apiFail('Could not record the payment', 500);
+        }
+
+        Services::auditLogger()->log('account-payment', 'Customer', (int) $id, $customer->name, [
+            'amount' => $amount,
+            'method' => $method,
+            'balance_before' => $balance,
+            'balance_after' => round($balance - $amount, 2),
+        ]);
+
+        return $this->ok([
+            'entry_id' => $entryId,
+            'paid' => $amount,
+            'balance' => round($balance - $amount, 2),
+        ], 'Payment received');
     }
 
     /** GET /api/v1/customers/{id}/purchases — their latest completed sales, newest first. */
@@ -166,6 +331,27 @@ class CustomersController extends BaseCrudController
     private function db(): \CodeIgniter\Database\BaseConnection
     {
         return \Config\Database::connect();
+    }
+
+    /** Every customer's utang, bucketed by age (see CustomerAccountService::aging). */
+    private function companyAging(): array
+    {
+        $totals = ['current' => 0.0, 'days_31_60' => 0.0, 'days_61_90' => 0.0, 'over_90' => 0.0];
+        $owing = $this->db()->table('customer_account_entries')
+            ->select('customer_id, SUM(amount) AS balance')
+            ->where('company_id', Services::authContext()->companyId)
+            ->groupBy('customer_id')
+            ->having('balance >', 0)
+            ->get()->getResult();
+        $accounts = Services::customerAccounts();
+        foreach ($owing as $row) {
+            $aging = $accounts->aging((int) $row->customer_id, (float) $row->balance);
+            foreach (array_keys($totals) as $key) {
+                $totals[$key] = round($totals[$key] + $aging[$key], 2);
+            }
+        }
+
+        return $totals;
     }
 
     /** Points are shown only when the company runs loyalty and the caller holds loyalty.view — same rule as attachPoints(). */
@@ -200,9 +386,13 @@ class CustomersController extends BaseCrudController
         $refunds = "(SELECT sa.customer_id, SUM(r.total_refund) AS refunded FROM returns r JOIN sales sa ON sa.id = r.sale_id "
             . "WHERE sa.company_id = {$companyId} AND sa.is_training = 0 AND r.status = 'completed' AND sa.customer_id IS NOT NULL GROUP BY sa.customer_id) rf";
 
+        // Each customer's utang balance.
+        $accounts = '(SELECT customer_id, SUM(amount) AS balance FROM customer_account_entries WHERE company_id = ' . $companyId . ' GROUP BY customer_id) ac';
+
         $builder = $db->table('customers c')
             ->join($stats, 'st.customer_id = c.id', 'left', false)
             ->join($refunds, 'rf.customer_id = c.id', 'left', false)
+            ->join($accounts, 'ac.customer_id = c.id', 'left', false)
             // One card per customer, so a second card can never list them twice.
             ->join('(SELECT customer_id, MAX(card_number) AS card_number FROM loyalty_cards GROUP BY customer_id) lc', 'lc.customer_id = c.id', 'left', false)
             ->where('c.company_id', $companyId);
@@ -229,6 +419,7 @@ class CustomersController extends BaseCrudController
                 'new' => $builder->where('c.created_at >=', date('Y-m-01 00:00:00')),
                 'with_points' => $showPoints ? $builder->where('pt.points >', 0) : $builder,
                 'never_bought' => $builder->where('st.visits IS NULL', null, false),
+                'owes' => $builder->where('ac.balance >', 0),
                 'lapsed' => $builder->where('st.last_visit <', date('Y-m-d H:i:s', strtotime('-' . self::LAPSED_DAYS . ' days'))),
                 default => $builder,
             };

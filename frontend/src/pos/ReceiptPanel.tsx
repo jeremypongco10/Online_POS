@@ -22,6 +22,7 @@ import { formatMoney, POS_ACCENT, POS_ACTION_TINTS, posRaisedButtonSx, THIN_SCRO
 import { Cart } from './Cart';
 import { TotalsPanel } from './TotalsPanel';
 import type { ExchangeCredit } from './ReturnDialog';
+import type { ChargeAccount } from './PaymentPanel';
 import { PaymentPanel, type Payment } from './PaymentPanel';
 import { KeyHint } from './KeyHint';
 
@@ -48,6 +49,11 @@ interface Props {
   exchangeCredit?: ExchangeCredit | null;
   /** Opens the choices for that credit (refund it, keep it for later). */
   onExchangeCreditClick?: () => void;
+  /** The attached customer's utang account (Charge to account, and what they owe). */
+  chargeAccount?: ChargeAccount | null;
+  chargeApprovalRequired?: boolean;
+  /** Opens Receive utang payment for the attached customer. */
+  onCollectPayment?: () => void;
   saleCounter: number;
   /** So PosScreen's keyboard shortcuts know to stay disabled while this dialog is up — its open state lives here, not in PosScreen. */
   onPaymentDialogOpenChange?: (open: boolean) => void;
@@ -97,6 +103,9 @@ export function ReceiptPanel({
   onCheckout,
   exchangeCredit = null,
   onExchangeCreditClick,
+  chargeAccount = null,
+  chargeApprovalRequired = true,
+  onCollectPayment,
   saleCounter,
   onPaymentDialogOpenChange,
   onCancel,
@@ -265,11 +274,25 @@ export function ReceiptPanel({
                 // for a role without loyalty.view, hence the undefined
                 // check.
                 trailing={
-                  loyaltyEnabled && customer.points !== undefined && customer.points !== null ? (
-                    <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>
-                      · {customer.points.toLocaleString('en-PH')} pts
-                    </Typography>
-                  ) : undefined
+                  <>
+                    {loyaltyEnabled && customer.points !== undefined && customer.points !== null && (
+                      <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>
+                        · {customer.points.toLocaleString('en-PH')} pts
+                      </Typography>
+                    )}
+                    {/* Utang owed — one tap to take a payment toward it. */}
+                    {chargeAccount && chargeAccount.balance > 0 && (
+                      <Typography
+                        component="button"
+                        type="button"
+                        variant="caption"
+                        onClick={onCollectPayment}
+                        sx={{ flexShrink: 0, ml: 0.75, border: 0, p: 0, bgcolor: 'transparent', cursor: 'pointer', fontWeight: 700, color: 'warning.main', textDecoration: 'underline', textUnderlineOffset: 2 }}
+                      >
+                        owes {formatMoney(chargeAccount.balance)} · receive
+                      </Typography>
+                    )}
+                  </>
                 }
               />
             )}
@@ -491,6 +514,8 @@ export function ReceiptPanel({
         open={paymentDialogOpen}
         onClose={() => setPaymentDialogOpen(false)}
         total={amountDue}
+        chargeAccount={chargeAccount}
+        chargeApprovalRequired={chargeApprovalRequired}
         disabled={paymentDisabled}
         submitting={submitting}
         checkoutError={checkoutError}

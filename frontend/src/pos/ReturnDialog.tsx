@@ -230,7 +230,7 @@ export function ReturnDialog({ open, onClose, cashSessionId, storeId, paymentMet
 
   const paidMethods = receipt ? [...new Set(receipt.payments.map((p) => p.method.toLowerCase()))] : [];
   const refundOptions = ['cash', ...paidMethods.filter((m) => m !== 'cash')];
-  const methodName = (code: string) => paymentMethods.find((m) => m.code.toLowerCase() === code)?.name ?? (code === 'cash' ? 'Cash' : code === 'exchange' ? 'Exchange credit' : code.toUpperCase());
+  const methodName = (code: string) => paymentMethods.find((m) => m.code.toLowerCase() === code)?.name ?? (code === 'cash' ? 'Cash' : code === 'exchange' ? 'Exchange credit' : code === 'charge' ? 'Charged to account' : code.toUpperCase());
 
   const needsSupervisor = approvalRequired;
   const canSubmit =

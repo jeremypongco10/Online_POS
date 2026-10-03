@@ -208,6 +208,8 @@ export interface Company {
   require_cancel_approval: string | number;
   /** Settings → Security: a supervisor signs off on POS returns and replacements. Defaults to on. */
   require_return_approval?: string | number;
+  /** Settings → Security: a supervisor signs off on a charge (utang) sale. Defaults to on. */
+  require_charge_approval?: string | number;
   /** Whether a supervisor must sign off before Manual Discount can be applied. Defaults to 1 — the one discount type with no statutory rate or business policy behind it. */
   require_manual_discount_approval: string | number;
   /** A starting point DiscountDialog pre-fills into its percent field for this type — not an enforced ceiling, the cashier can still type a different number. Null/blank means no default is configured. */
@@ -308,6 +310,8 @@ export interface CashSessionSummary {
   cash_out_total: number;
   /** Cash handed back over this drawer for returns done at the POS — already subtracted from expected_balance. */
   cash_refund_total: number;
+  /** Cash taken toward customers' utang at this register — already added to expected_balance. */
+  collections_total?: number;
   expected_balance: number;
   /** Item voids this cashier made during the shift, and their value — the outlier-spotting figures on the close-out sheet. */
   void_count: number;
@@ -691,6 +695,44 @@ export interface CustomerDirectoryRow {
   last_visit: string | null;
   /** Null when loyalty is off or the viewer can't see points. */
   points: string | number | null;
+  /** What they owe on their utang account. */
+  balance?: string;
+  credit_limit?: string;
+}
+
+/** GET /customers/{id}/account — a customer's utang account. */
+export interface CustomerAccount {
+  customer_id: number;
+  name: string;
+  balance: number;
+  credit_limit: number;
+  available: number;
+  aging: AccountAging & { oldest_days: number | null };
+  entries: CustomerAccountEntry[];
+}
+
+export interface AccountAging {
+  current: number;
+  days_31_60: number;
+  days_61_90: number;
+  over_90: number;
+}
+
+export interface CustomerAccountEntry {
+  id: number;
+  type: 'charge' | 'payment' | 'adjustment';
+  /** Signed: + charged, − paid. */
+  amount: string;
+  balance_after: string;
+  method: string | null;
+  reference: string | null;
+  notes: string | null;
+  created_at: string;
+  sale_id: number | null;
+  invoice_number: string | null;
+  store_name: string | null;
+  created_by_name: string | null;
+  approved_by_name: string | null;
 }
 
 export interface CustomerDirectorySummary {
@@ -704,6 +746,10 @@ export interface CustomerDirectorySummary {
   /** Net of refunds. */
   spent_total: string;
   refunded_total: string;
+  /** Utang owed to the business, how many customers owe it, and its age. */
+  receivable?: string;
+  owing?: number;
+  aging?: AccountAging;
   with_points: number;
   points_outstanding: number;
   points_visible: boolean;

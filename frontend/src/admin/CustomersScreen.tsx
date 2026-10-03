@@ -46,6 +46,7 @@ import ShoppingBagOutlinedIcon from '@mui/icons-material/ShoppingBagOutlined';
 import HourglassBottomOutlinedIcon from '@mui/icons-material/HourglassBottomOutlined';
 import LoyaltyOutlinedIcon from '@mui/icons-material/LoyaltyOutlined';
 import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined';
+import AccountBalanceWalletOutlinedIcon from '@mui/icons-material/AccountBalanceWalletOutlined';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import GridOnOutlinedIcon from '@mui/icons-material/GridOnOutlined';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
@@ -63,7 +64,7 @@ interface FormState {
 
 const EMPTY_FORM: FormState = { first_name: '', last_name: '', email: '', mobile: '', address: '', is_active: true };
 
-type Segment = '' | 'new' | 'never_bought' | 'lapsed' | 'with_points';
+type Segment = '' | 'new' | 'never_bought' | 'lapsed' | 'with_points' | 'owes';
 
 const n = (v: string | number | null | undefined) => {
   const x = typeof v === 'number' ? v : parseFloat(v ?? '');
@@ -204,6 +205,7 @@ export function CustomersScreen() {
     never_bought: 'Never bought',
     lapsed: `Lapsed (${lapsedDays}+ days)`,
     with_points: 'With points',
+    owes: 'Owes you (utang)',
   };
   const filterLabels = [
     segment ? `Showing: ${SEGMENT_LABEL[segment]}` : '',
@@ -222,6 +224,8 @@ export function CustomersScreen() {
       { header: 'Bought', width: 14, kind: 'money', value: (c) => n(c.bought) },
       { header: 'Refunded', width: 12, kind: 'money', value: (c) => n(c.refunded) },
       { header: 'Spent (net)', width: 14, kind: 'money', value: (c) => n(c.spent) },
+      { header: 'Owes (utang)', width: 13, kind: 'money', value: (c) => n(c.balance) },
+      { header: 'Credit limit', width: 12, kind: 'money', value: (c) => n(c.credit_limit) },
       { header: 'Last visit', width: 14, value: (c) => (c.last_visit ? formatDate(c.last_visit, currency) : '') },
       ...(pointsVisible
         ? [
@@ -330,6 +334,27 @@ export function CustomersScreen() {
       render: (c) => <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{money(c.spent)}</Typography>,
     },
     {
+      key: 'balance',
+      label: 'Owes',
+      align: 'right',
+      sortKey: 'balance',
+      render: (c) =>
+        n(c.balance) > 0 ? (
+          <Box>
+            <Typography sx={{ fontWeight: 800, color: 'warning.main', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{money(c.balance ?? 0)}</Typography>
+            {n(c.credit_limit) > 0 && (
+              <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
+                of {money(c.credit_limit ?? 0)}
+              </Typography>
+            )}
+          </Box>
+        ) : (
+          <Typography variant="body2" color="text.disabled">
+            —
+          </Typography>
+        ),
+    },
+    {
       key: 'last_visit',
       label: 'Last visit',
       sortKey: 'last_visit',
@@ -382,7 +407,7 @@ export function CustomersScreen() {
       </Stack>
 
       {/* ── Figures and segments ────────────────────────────────── */}
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)', lg: `repeat(${pointsVisible ? 6 : 5}, 1fr)` }, gap: 1.5, mb: 2.5 }}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)', lg: `repeat(${pointsVisible ? 7 : 6}, 1fr)` }, gap: 1.5, mb: 2.5 }}>
         <MetricCard
           icon={<GroupOutlinedIcon sx={{ fontSize: 18 }} />}
           label="Customers"
@@ -414,6 +439,16 @@ export function CustomersScreen() {
           icon={<HourglassBottomOutlinedIcon sx={{ fontSize: 18 }} />}
           selected={segment === 'lapsed'}
           onClick={() => toggleSegment('lapsed')}
+        />
+        <FilterCard
+          label="Owes you"
+          hint={summary && n(summary.receivable) > 0 ? `${money(summary.receivable ?? 0)} in utang` : 'Utang not yet paid'}
+          count={summary?.owing ?? null}
+          unit="customers"
+          css="var(--mui-palette-error-main)"
+          icon={<AccountBalanceWalletOutlinedIcon sx={{ fontSize: 18 }} />}
+          selected={segment === 'owes'}
+          onClick={() => toggleSegment('owes')}
         />
         <FilterCard
           label="Never bought"

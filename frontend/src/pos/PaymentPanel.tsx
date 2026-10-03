@@ -5,6 +5,7 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogActions from '@mui/material/DialogActions';
 import Typography from '@mui/material/Typography';
 import Stack from '@mui/material/Stack';
+import Box from '@mui/material/Box';
 import Divider from '@mui/material/Divider';
 import Paper from '@mui/material/Paper';
 import List from '@mui/material/List';
@@ -27,6 +28,17 @@ export interface Payment {
   method: PaymentMethod;
   amount: number;
   reference?: string;
+  /** On a 'charge' (utang) payment: the supervisor signing off, when the company requires it. */
+  approval?: { identifier: string; password: string };
+}
+
+/** The attached customer's utang account, as the payment dialog needs it. */
+export interface ChargeAccount {
+  customerId: number;
+  name: string;
+  balance: number;
+  creditLimit: number;
+  available: number;
 }
 
 /** Quick-tender shortcuts for cash — the Philippine peso's common bill denominations at or above the total, so a cashier can tap instead of typing for the everyday case. Falls back to round ₱500 steps above the total for larger sales. */
@@ -56,6 +68,8 @@ export const METHOD_LABELS: Record<string, string> = {
   other: 'Other',
   // Reserved, not admin-defined: a replacement's credit spent on the new sale.
   exchange: 'Exchange credit',
+  // Reserved: the part of a sale put on the customer's utang account.
+  charge: 'Charged to account',
 };
 
 interface Props {
@@ -67,6 +81,10 @@ interface Props {
   checkoutError: string | null;
   methods: PaymentMethodOption[];
   onCheckout: (payments: Payment[]) => void;
+  /** The attached customer's account, for Charge to account; null on a walk-in sale. */
+  chargeAccount?: ChargeAccount | null;
+  /** Settings → Security: a supervisor must approve a charge. */
+  chargeApprovalRequired?: boolean;
 }
 
 /**
@@ -81,7 +99,7 @@ interface Props {
  * can still be paid with more than one method at once (e.g. Total ₱1,000 =
  * Cash ₱500 + GCash ₱500).
  */
-export function PaymentPanel({ open, onClose, total, disabled, submitting, checkoutError, methods, onCheckout }: Props) {
+export function PaymentPanel({ open, onClose, total, disabled, submitting, checkoutError, methods, onCheckout, chargeAccount = null, chargeApprovalRequired = true }: Props) {
   const [splitMode, setSplitMode] = useState(false);
   const [payments, setPayments] = useState<Payment[]>([]);
   // 'cash' rather than the first fetched option: it's the one code every
@@ -91,6 +109,10 @@ export function PaymentPanel({ open, onClose, total, disabled, submitting, check
   const [method, setMethod] = useState<PaymentMethod>('cash');
   const [amountText, setAmountText] = useState('');
   const [reference, setReference] = useState('');
+  // Charge to account (utang): whatever is still unpaid goes on the customer's account.
+  const [chargeMode, setChargeMode] = useState(false);
+  const [supIdentifier, setSupIdentifier] = useState('');
+  const [supPassword, setSupPassword] = useState('');
 
   // Clear the form on every close, not on a forced remount — ReceiptPanel
   // used to key this component on saleCounter to reset it for the next
@@ -108,6 +130,9 @@ export function PaymentPanel({ open, onClose, total, disabled, submitting, check
     setMethod('cash');
     setAmountText('');
     setReference('');
+    setChargeMode(false);
+    setSupIdentifier('');
+    setSupPassword('');
   }, [open]);
 
   const labelFor = (code: string) => methods.find((m) => m.code === code)?.name ?? METHOD_LABELS[code] ?? code;
@@ -123,6 +148,31 @@ export function PaymentPanel({ open, onClose, total, disabled, submitting, check
   const canSubmitSingle = !disabled && !submitting && tendered >= total && total > 0;
   const canSubmitSplit = !disabled && !submitting && payments.length > 0 && applied >= total && total > 0;
   const canSubmit = splitMode ? canSubmitSplit : canSubmitSingle;
+
+  // What a charge would cover: everything still unpaid.
+  const chargeAmount = splitMode ? remaining : total;
+  const overLimit = !!chargeAccount && chargeAmount > chargeAccount.available + 0.005;
+  const canCharge =
+    !!chargeAccount &&
+    chargeAccount.creditLimit > 0 &&
+    chargeAmount > 0 &&
+    !overLimit &&
+    !disabled &&
+    !submitting &&
+    (!chargeApprovalRequired || (supIdentifier.trim() !== '' && supPassword !== ''));
+
+  function submitCharge() {
+    if (!canCharge) return;
+    onCheckout([
+      ...(splitMode ? payments : []),
+      {
+        method: 'charge',
+        amount: Math.round(chargeAmount * 100) / 100,
+        ...(chargeApprovalRequired ? { approval: { identifier: supIdentifier.trim(), password: supPassword } } : {}),
+      },
+    ]);
+    setSupPassword('');
+  }
 
   function submit() {
     if (!canSubmit) return;
@@ -182,7 +232,71 @@ export function PaymentPanel({ open, onClose, total, disabled, submitting, check
           </Alert>
         )}
 
-        {!splitMode ? (
+        {chargeMode ? (
+          <Stack spacing={1.5}>
+            {chargeAccount && (
+              <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
+                <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                  {chargeAccount.name}
+                </Typography>
+                <Stack direction="row" sx={{ justifyContent: 'space-between', mt: 0.5 }}>
+                  <Typography variant="caption" color="text.secondary">
+                    Owes {formatMoney(chargeAccount.balance)} · limit {formatMoney(chargeAccount.creditLimit)}
+                  </Typography>
+                  <Typography variant="caption" sx={{ fontWeight: 700 }}>
+                    {formatMoney(chargeAccount.available)} available
+                  </Typography>
+                </Stack>
+              </Paper>
+            )}
+            <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                Charge to account
+              </Typography>
+              <Typography variant="h6" sx={{ fontWeight: 800 }}>
+                {formatMoney(chargeAmount)}
+              </Typography>
+            </Stack>
+            {splitMode && payments.length > 0 && (
+              <Typography variant="caption" color="text.secondary">
+                After {formatMoney(applied)} paid now.
+              </Typography>
+            )}
+            {overLimit && chargeAccount && (
+              <Alert severity="warning">
+                That is over their credit limit — only {formatMoney(chargeAccount.available)} can be charged. Take part of it now first with
+                "Add another payment method".
+              </Alert>
+            )}
+            {chargeApprovalRequired ? (
+              <Stack spacing={1.25} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'action.hover' }}>
+                <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                  Supervisor approval
+                </Typography>
+                <TextField size="small" label="Supervisor username" value={supIdentifier} onChange={(e) => setSupIdentifier(e.target.value)} autoComplete="off" fullWidth />
+                <TextField
+                  size="small"
+                  label="Supervisor password"
+                  type="password"
+                  value={supPassword}
+                  onChange={(e) => setSupPassword(e.target.value)}
+                  autoComplete="new-password"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && canCharge) submitCharge();
+                  }}
+                  fullWidth
+                />
+              </Stack>
+            ) : (
+              <Typography variant="caption" color="text.secondary">
+                Approval is off for charges (Settings → Security). This is recorded under your name.
+              </Typography>
+            )}
+            <Button size="small" onClick={() => setChargeMode(false)} sx={{ alignSelf: 'flex-start', color: POS_ACCENT, fontWeight: 600 }}>
+              ← Back to paying now
+            </Button>
+          </Stack>
+        ) : !splitMode ? (
           <Stack spacing={1.25}>
             <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
               <Typography variant="body2" sx={{ fontWeight: 600 }}>
@@ -340,6 +454,30 @@ export function PaymentPanel({ open, onClose, total, disabled, submitting, check
             </Button>
           </Stack>
         )}
+
+        {/* Utang: put whatever is still unpaid on the attached customer's account. */}
+        {!chargeMode && (
+          <Box sx={{ mt: 2, pt: 1.5, borderTop: '1px dashed', borderColor: 'divider' }}>
+            {chargeAccount && chargeAccount.creditLimit > 0 ? (
+              <Button
+                fullWidth
+                variant="outlined"
+                disabled={chargeAmount <= 0}
+                onClick={() => setChargeMode(true)}
+                sx={{ textTransform: 'none', fontWeight: 700, justifyContent: 'space-between' }}
+              >
+                <span>Charge {splitMode ? 'the rest' : 'it'} to account (utang)</span>
+                <span>{formatMoney(chargeAccount.available)} available</span>
+              </Button>
+            ) : (
+              <Typography variant="caption" color="text.secondary">
+                {chargeAccount
+                  ? `${chargeAccount.name} has no credit limit, so this sale can't be charged to their account.`
+                  : 'Attach a customer with a credit limit to charge this sale to their account (utang).'}
+              </Typography>
+            )}
+          </Box>
+        )}
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2.5 }}>
         <Button onClick={onClose} disabled={submitting}>
@@ -347,11 +485,11 @@ export function PaymentPanel({ open, onClose, total, disabled, submitting, check
         </Button>
         <Button
           variant="contained"
-          disabled={!canSubmit}
-          onClick={submit}
+          disabled={chargeMode ? !canCharge : !canSubmit}
+          onClick={chargeMode ? submitCharge : submit}
           sx={{ borderRadius: 999, px: 3, ...posRaisedButtonSx(POS_ACCENT) }}
         >
-          {submitting ? 'Processing…' : 'Confirm Payment'}
+          {submitting ? 'Processing…' : chargeMode ? `Charge ${formatMoney(chargeAmount)}` : 'Confirm Payment'}
         </Button>
       </DialogActions>
     </Dialog>

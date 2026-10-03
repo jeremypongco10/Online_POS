@@ -200,7 +200,7 @@ export function SalesReportsScreen() {
   }
 
   const methodName = (code: string) =>
-    methods.find((m) => m.code.toLowerCase() === code.toLowerCase())?.name ?? (code === 'cash' ? 'Cash' : code === 'exchange' ? 'Exchange credit' : code.toUpperCase());
+    methods.find((m) => m.code.toLowerCase() === code.toLowerCase())?.name ?? (code === 'cash' ? 'Cash' : code === 'exchange' ? 'Exchange credit' : code === 'charge' ? 'Charged to account' : code.toUpperCase());
   const storeName = stores.find((s) => String(s.id) === storeId)?.name;
   const subtitle = reportType === 'store' ? 'All branches' : (storeName ?? 'All branches');
   const info = INFO[reportType];

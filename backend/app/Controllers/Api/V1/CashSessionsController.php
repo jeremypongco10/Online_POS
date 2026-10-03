@@ -239,8 +239,9 @@ class CashSessionsController extends BaseCrudController
         $cashOut = $movementModel->where('cash_session_id', $session->id)->where('type', CashMovementModel::TYPE_CASH_OUT)->selectSum('amount')->first()->amount ?? 0;
 
         $cashRefunds = $this->cashRefundsTotal((int) $session->id);
+        $collections = $this->cashCollectionsTotal((int) $session->id);
 
-        $expected = $opening + $cashSales + (float) $cashIn - (float) $cashOut - $cashRefunds;
+        $expected = $opening + $cashSales + $collections + (float) $cashIn - (float) $cashOut - $cashRefunds;
 
         return [
             'opening_balance' => round($opening, 2),
@@ -248,6 +249,7 @@ class CashSessionsController extends BaseCrudController
             'cash_in_total' => round((float) $cashIn, 2),
             'cash_out_total' => round((float) $cashOut, 2),
             'cash_refund_total' => round($cashRefunds, 2),
+            'collections_total' => round($collections, 2),
             'expected_balance' => round($expected, 2),
             ...$this->voidSummary($session),
         ];
@@ -312,6 +314,23 @@ class CashSessionsController extends BaseCrudController
             ->get()->getRow();
 
         return (float) ($result->total_refund ?? 0);
+    }
+
+    /**
+     * Cash taken at this register toward customers' utang (see
+     * CustomersController::receivePayment) — it went into this drawer.
+     * Payment entries are stored negative, hence the sign flip.
+     */
+    private function cashCollectionsTotal(int $cashSessionId): float
+    {
+        $row = Database::connect()->table('customer_account_entries')
+            ->selectSum('amount')
+            ->where('cash_session_id', $cashSessionId)
+            ->where('type', 'payment')
+            ->where('method', PaymentModel::METHOD_CASH)
+            ->get()->getRow();
+
+        return -(float) ($row->amount ?? 0);
     }
 
     /**

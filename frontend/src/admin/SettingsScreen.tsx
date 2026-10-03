@@ -2200,6 +2200,7 @@ function SecurityTab() {
   const [itemVoid, setItemVoid] = useState(false);
   const [cancel, setCancel] = useState(true);
   const [returns, setReturns] = useState(true);
+  const [charges, setCharges] = useState(true);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   // Kept separate from `saving` above — the toggles save themselves the
@@ -2219,14 +2220,16 @@ function SecurityTab() {
         setItemVoid(Number(c.require_item_void_approval) === 1);
         setCancel(Number(c.require_cancel_approval) === 1);
         setReturns(Number(c.require_return_approval ?? 1) === 1);
+        setCharges(Number(c.require_charge_approval ?? 1) === 1);
         setLockMinutes(String(c.pos_lock_idle_minutes));
       })
       .finally(() => setLoading(false));
   }, [user?.company_id]);
 
-  async function toggle(field: 'require_item_void_approval' | 'require_cancel_approval' | 'require_return_approval', next: boolean) {
+  async function toggle(field: 'require_item_void_approval' | 'require_cancel_approval' | 'require_return_approval' | 'require_charge_approval', next: boolean) {
     if (!company) return;
-    const setter = field === 'require_item_void_approval' ? setItemVoid : field === 'require_cancel_approval' ? setCancel : setReturns;
+    const setter =
+      field === 'require_item_void_approval' ? setItemVoid : field === 'require_cancel_approval' ? setCancel : field === 'require_return_approval' ? setReturns : setCharges;
     // Optimistic, then reconciled from the response — a Switch that waits
     // for the round trip before moving reads as broken/laggy for something
     // this immediate.
@@ -2238,6 +2241,7 @@ function SecurityTab() {
       setItemVoid(Number(updated.require_item_void_approval) === 1);
       setCancel(Number(updated.require_cancel_approval) === 1);
       setReturns(Number(updated.require_return_approval ?? 1) === 1);
+      setCharges(Number(updated.require_charge_approval ?? 1) === 1);
       notify('Security settings updated');
     } catch (err) {
       setter(!next);
@@ -2316,6 +2320,13 @@ function SecurityTab() {
             checked={returns}
             disabled={saving}
             onChange={(v) => toggle('require_return_approval', v)}
+          />
+          <SecurityToggle
+            title="Charge to account (utang)"
+            detail="The goods leave unpaid, so a supervisor confirms the customer and amount. The customer's credit limit applies either way. Recommended on."
+            checked={charges}
+            disabled={saving}
+            onChange={(v) => toggle('require_charge_approval', v)}
           />
         </Stack>
 

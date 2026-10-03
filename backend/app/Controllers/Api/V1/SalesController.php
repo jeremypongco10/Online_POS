@@ -7,6 +7,7 @@ use App\Controllers\Api\ResolvesSupervisorApprover;
 use App\Libraries\EscPosImageService;
 use App\Libraries\TaxService;
 use App\Models\CompanyModel;
+use App\Libraries\CustomerAccountService;
 use App\Models\CustomerModel;
 use App\Models\InventoryModel;
 use App\Models\InventoryTransactionModel;
@@ -575,7 +576,21 @@ class SalesController extends BaseCrudController
         // credit from this branch and use all of it; it is claimed below,
         // inside the sale's transaction, so it can only ever be spent once.
         $exchangeReturn = null;
+        $chargeAmount = 0.0;
         foreach ($payments as $payment) {
+            // Utang: this part of the sale goes on the customer's account
+            // instead of being paid now. Checked in full below, once the
+            // other payments are known.
+            if (($payment['method'] ?? null) === PaymentModel::METHOD_CHARGE) {
+                if ($chargeAmount > 0) {
+                    return $this->apiFail('Only one charge to account per sale', 422);
+                }
+                if (! is_numeric($payment['amount'] ?? null) || (float) $payment['amount'] <= 0) {
+                    return $this->apiFail('The amount charged must be a positive number', 422);
+                }
+                $chargeAmount = round((float) $payment['amount'], 2);
+                continue;
+            }
             if (($payment['method'] ?? null) === PaymentModel::METHOD_EXCHANGE) {
                 if ($exchangeReturn !== null) {
                     return $this->apiFail('Only one exchange credit can be used per sale', 422);
@@ -604,6 +619,55 @@ class SalesController extends BaseCrudController
         }
 
         $amountPaid = $paymentService->totalTendered($payments);
+
+        // --- Charge to account (utang) ---
+        $chargeCustomer = null;
+        $chargeApprover = null;
+        if ($chargeAmount > 0) {
+            $chargeCustomer = empty($payload['customer_id']) ? null : model(CustomerModel::class)
+                ->where('company_id', $payload['company_id'])
+                ->find((int) $payload['customer_id']);
+            if ($chargeCustomer === null) {
+                return $this->apiFail('Attach the customer before charging to their account', 422);
+            }
+            if (! (bool) $chargeCustomer->is_active) {
+                return $this->apiFail("{$chargeCustomer->name} is inactive and can't buy on account", 422);
+            }
+            $limit = (float) $chargeCustomer->credit_limit;
+            if ($limit <= 0) {
+                return $this->apiFail("{$chargeCustomer->name} has no credit limit, so they can't buy on account. A manager can set one under Customers.", 422);
+            }
+            // The charge covers only what the other payments leave unpaid —
+            // it never produces change.
+            $otherPayments = $amountPaid - $chargeAmount;
+            if ($chargeAmount > round($total - $otherPayments, 2) + 0.005) {
+                return $this->apiFail('The amount charged is more than what is left to pay', 422);
+            }
+            $owed = Services::customerAccounts()->balance((int) $chargeCustomer->id);
+            if ($owed + $chargeAmount > $limit + 0.005) {
+                $available = max(0, $limit - $owed);
+
+                return $this->apiFail(sprintf('Over the credit limit: %s owes %s of a %s limit, so only %s can be charged', $chargeCustomer->name, number_format($owed, 2), number_format($limit, 2), number_format($available, 2)), 422);
+            }
+
+            $company = $company ?? model(CompanyModel::class)->find($payload['company_id']);
+            if ($company === null || (bool) ($company->require_charge_approval ?? 1)) {
+                $approval = $payload['charge_approval'] ?? [];
+                if (empty($approval['identifier']) || empty($approval['password'])) {
+                    return $this->validationFail(['charge_approval' => 'A supervisor has to approve charging this sale to an account.']);
+                }
+                $chargeApprover = $this->resolveSupervisorApprover(
+                    ['identifier' => $approval['identifier'], 'password' => $approval['password'], 'store_id' => $payload['store_id']],
+                    'credit.approve',
+                    'charge-denied',
+                    'Customer Account',
+                    $chargeCustomer->name
+                );
+                if ($chargeApprover instanceof ResponseInterface) {
+                    return $chargeApprover;
+                }
+            }
+        }
 
         if (! $paymentService->isSufficient($total, $amountPaid)) {
             return $this->apiFail("Insufficient payment: total is {$total}, tendered {$amountPaid}", 422);
@@ -824,6 +888,26 @@ class SalesController extends BaseCrudController
             }
         }
 
+        // --- Put the charged part on the customer's account ---
+        if ($chargeCustomer !== null) {
+            $entryId = Services::customerAccounts()->record([
+                'company_id' => (int) $payload['company_id'],
+                'customer_id' => (int) $chargeCustomer->id,
+                'store_id' => (int) $payload['store_id'],
+                'type' => CustomerAccountService::TYPE_CHARGE,
+                'amount' => $chargeAmount,
+                'sale_id' => (int) $saleId,
+                'reference' => $invoiceNumber ?? null,
+                'approved_by' => $chargeApprover ? (int) $chargeApprover->id : null,
+                'created_by' => Services::authContext()->userId,
+            ]);
+            if ($entryId === false) {
+                $db->transRollback();
+
+                return $this->apiFail('Could not charge the sale to the account', 500);
+            }
+        }
+
         // --- Award loyalty points (flat company-wide rate, v1 — see the
         // migration adding loyalty_points_per_100 to companies). Needs a
         // customer attached (points belong to a customer's card, not the
@@ -943,6 +1027,7 @@ class SalesController extends BaseCrudController
             'require_item_void_approval' => $company === null || (bool) $company->require_item_void_approval,
             'require_cancel_approval' => $company === null || (bool) $company->require_cancel_approval,
             'require_return_approval' => $company === null || (bool) ($company->require_return_approval ?? 1),
+            'require_charge_approval' => $company === null || (bool) ($company->require_charge_approval ?? 1),
         ]);
     }
 

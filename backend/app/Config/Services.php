@@ -81,4 +81,13 @@ class Services extends BaseService
 
         return new \App\Libraries\BirReadingService();
     }
+
+    public static function customerAccounts(bool $getShared = true): \App\Libraries\CustomerAccountService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('customerAccounts');
+        }
+
+        return new \App\Libraries\CustomerAccountService();
+    }
 }

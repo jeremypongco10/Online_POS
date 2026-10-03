@@ -25,6 +25,14 @@ class PaymentModel extends Model
      */
     public const METHOD_EXCHANGE = 'exchange';
 
+    /**
+     * Reserved, not admin-defined: the part of a sale charged to the
+     * customer's account (utang) instead of paid now. Never touches the
+     * drawer; the customer's account balance goes up by it instead — see
+     * SalesController::create() and CustomerAccountService.
+     */
+    public const METHOD_CHARGE = 'charge';
+
     protected $table = 'payments';
     protected $primaryKey = 'id';
     protected $useAutoIncrement = true;

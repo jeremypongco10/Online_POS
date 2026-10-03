@@ -28,13 +28,15 @@ import { ReceiptModal } from './ReceiptModal';
 import { ReprintReceiptDialog } from './ReprintReceiptDialog';
 import { ReturnDialog, type ExchangeCredit } from './ReturnDialog';
 import { ExchangeCreditDialog } from './ExchangeCreditDialog';
+import { CollectPaymentDialog } from './CollectPaymentDialog';
+import type { ChargeAccount } from './PaymentPanel';
 import { VoidApprovalDialog, type VoidSubject } from './VoidApprovalDialog';
 import { VoidItemDialog } from './VoidItemDialog';
 import { DiscountDialog, type DiscountResult } from './DiscountDialog';
 import { discountRequiresHolderId, discountTypeLabel, type DiscountDefaults, type DiscountTypeCode } from './discountTypes';
 import { computeDiscountAmounts, type ActiveDiscount } from './discountCalc';
 import { calculateCart, calculateLine, type CartLine } from './posTypes';
-import { formatQuantity } from './format';
+import { formatMoney, formatQuantity } from './format';
 import {
   clearDraftSale,
   holdSale,
@@ -157,6 +159,11 @@ export function PosScreen({ onOpenAdmin }: Props) {
   // real values land.
   const [requireItemVoidApproval, setRequireItemVoidApproval] = useState(true);
   const [requireCancelApproval, setRequireCancelApproval] = useState(true);
+  // Charge to account (utang): same fail-closed default as the void switches.
+  const [requireChargeApproval, setRequireChargeApproval] = useState(true);
+  // The attached customer's utang account — for Charge to account and Receive payment.
+  const [chargeAccount, setChargeAccount] = useState<ChargeAccount | null>(null);
+  const [collectOpen, setCollectOpen] = useState(false);
   // Same fail-closed reasoning as the two switches above — see
   // SalesController::discountPolicy.
   const [requireManualDiscountApproval, setRequireManualDiscountApproval] = useState(true);
@@ -384,10 +391,11 @@ export function PosScreen({ onOpenAdmin }: Props) {
     api.get<TaxRate[]>(`/taxes?company_id=${user.company_id}&is_active=1&per_page=50`).then(setTaxRates);
     api.get<PaymentMethodOption[]>('/payment-methods?is_active=1&per_page=50').then(setPaymentMethods);
     api
-      .get<{ require_item_void_approval: boolean; require_cancel_approval: boolean }>('/sales/void-policy')
+      .get<{ require_item_void_approval: boolean; require_cancel_approval: boolean; require_charge_approval?: boolean }>('/sales/void-policy')
       .then((res) => {
         setRequireItemVoidApproval(res.require_item_void_approval);
         setRequireCancelApproval(res.require_cancel_approval);
+        setRequireChargeApproval(res.require_charge_approval !== false);
       })
       .catch(() => {
         setRequireItemVoidApproval(true);
@@ -907,6 +915,22 @@ export function PosScreen({ onOpenAdmin }: Props) {
     setHeldSales(listHeldSales(registerId));
   }
 
+  // Reload whenever a different customer is attached (and after a charge or payment).
+  const customerId = customer?.id ?? null;
+  const loadChargeAccount = useCallback(() => {
+    if (!customerId) {
+      setChargeAccount(null);
+      return;
+    }
+    api
+      .get<{ customer_id: number; name: string; balance: number; credit_limit: number; available: number }>(`/customers/${customerId}/account`)
+      .then((a) => setChargeAccount({ customerId: a.customer_id, name: a.name, balance: a.balance, creditLimit: a.credit_limit, available: a.available }))
+      .catch(() => setChargeAccount(null));
+  }, [customerId]);
+  useEffect(() => {
+    loadChargeAccount();
+  }, [loadChargeAccount]);
+
   async function checkout(payments: Payment[]) {
     if (!user || !storeId || !registerId || !cashSession || activeLines.length === 0) return;
 
@@ -945,7 +969,12 @@ export function PosScreen({ onOpenAdmin }: Props) {
         ),
         // The exchange credit pays first and in full; anything over the
         // sale comes back as change (SalesController::create).
-        payments: exchangeCredit ? [{ method: 'exchange', amount: exchangeCredit.amount, reference: exchangeCredit.return_number }, ...payments] : payments,
+        payments: [
+          ...(exchangeCredit ? [{ method: 'exchange', amount: exchangeCredit.amount, reference: exchangeCredit.return_number }] : []),
+          // The supervisor's sign-off rides alongside, never inside, the payment lines.
+          ...payments.map(({ approval: _approval, ...p }) => p),
+        ],
+        charge_approval: payments.find((p) => p.approval)?.approval,
         bagger_id: bagger?.id,
         loyalty_card_id: card?.id,
         // Only sent when at least one line actually needs it — the server
@@ -966,6 +995,8 @@ export function PosScreen({ onOpenAdmin }: Props) {
       setReceipt(fullReceipt);
       setAutoPrintReceipt(true);
       setExchangeCredit(null);
+      // A charge just changed what the customer owes.
+      if (payments.some((p) => p.method === 'charge')) loadChargeAccount();
       resetSale();
     } catch (err) {
       setCheckoutError(err instanceof ApiError ? err.message : 'Failed to complete checkout');
@@ -986,6 +1017,7 @@ export function PosScreen({ onOpenAdmin }: Props) {
     discountOpen ||
     reprintOpen ||
     returnOpen ||
+    collectOpen ||
     creditMenuOpen ||
     voidItemSearchOpen ||
     logoutConfirmOpen ||
@@ -1272,6 +1304,9 @@ export function PosScreen({ onOpenAdmin }: Props) {
             onCheckout={checkout}
             exchangeCredit={exchangeCredit}
             onExchangeCreditClick={() => setCreditMenuOpen(true)}
+            chargeAccount={chargeAccount}
+            chargeApprovalRequired={requireChargeApproval}
+            onCollectPayment={() => setCollectOpen(true)}
             saleCounter={saleCounter}
             onPaymentDialogOpenChange={setPaymentDialogOpen}
             onCancel={handleCancel}
@@ -1325,6 +1360,18 @@ export function PosScreen({ onOpenAdmin }: Props) {
         paymentMethods={paymentMethods}
         activeCredit={exchangeCredit}
         onExchangeCredit={setExchangeCredit}
+      />
+      <CollectPaymentDialog
+        account={chargeAccount}
+        open={collectOpen}
+        cashSessionId={cashSession?.id ?? null}
+        methods={paymentMethods}
+        onClose={() => setCollectOpen(false)}
+        onPaid={(balance, paid) => {
+          setCollectOpen(false);
+          setChargeAccount((a) => (a ? { ...a, balance, available: Math.max(0, a.creditLimit - balance) } : a));
+          notify(`${formatMoney(paid)} received — now owes ${formatMoney(balance)}`);
+        }}
       />
       <ExchangeCreditDialog
         credit={creditMenuOpen ? exchangeCredit : null}

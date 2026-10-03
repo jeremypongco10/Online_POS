@@ -74,6 +74,7 @@ class RoleSeeder extends Seeder
                     // role below Company Admin trusted to authorize a
                     // refund themselves.
                     'returns.view', 'returns.create', 'returns.approve',
+                    'credit.approve', 'credit.collect',
                     // Back Office direct messaging — not Cashier Supervisor
                     // below, which stays register-bound. See
                     // GrantChatPermissionToExistingRoles for the full split.
@@ -100,6 +101,7 @@ class RoleSeeder extends Seeder
                     'payments.view', 'payment-methods.view',
                     'readings.view', 'readings.manage',
                     'returns.view', 'returns.create', 'returns.approve',
+                    'credit.approve', 'credit.collect',
                 ],
             ],
             'Cashier' => [
@@ -124,6 +126,7 @@ class RoleSeeder extends Seeder
                     // — approving issues the refund, and that authority is
                     // reserved for Cashier Supervisor and above.
                     'returns.view', 'returns.create',
+                    'credit.collect',
                 ],
             ],
             'Bagger' => [
