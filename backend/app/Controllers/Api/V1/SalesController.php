@@ -221,6 +221,9 @@ class SalesController extends BaseCrudController
                 'method' => $p->method,
                 'amount' => $p->amount,
                 'reference' => $p->reference,
+                'reference_2' => $p->reference_2 ?? null,
+                'reference_3' => $p->reference_3 ?? null,
+                'reference_4' => $p->reference_4 ?? null,
             ], $payments),
             'amount_paid' => $sale->amount_paid,
             'change_due' => $sale->change_due,
@@ -346,13 +349,25 @@ class SalesController extends BaseCrudController
         $company = model(CompanyModel::class)->find((int) $payload['company_id']);
         $taxEnabled = $company === null || (bool) $company->is_bir_registered;
 
+        // Senior Citizen, PWD and the 5% BNPC discount are Philippine law.
+        // A company on another tax system (GST — Papua New Guinea) never
+        // offers them, and a request carrying one is refused rather than
+        // trusted just because the POS happens to hide the buttons.
+        if ($company !== null && ($company->tax_system ?? 'vat') !== 'vat') {
+            $taxForCheck = Services::taxService();
+            foreach ($items as $item) {
+                if ($taxForCheck->isGovernmentDiscountType($item['discount_type'] ?? null)) {
+                    return $this->apiFail(TaxService::discountLabel($item['discount_type']) . ' discounts are only for Philippine stores.', 422);
+                }
+            }
+        }
+
         $productModel = model(ProductModel::class);
         $unitModel = model(UnitModel::class);
         $inventoryModel = model(InventoryModel::class);
         $discountTotal = 0.0;
         $lineData = [];
         $taxResults = [];
-        $requiredQtyByProduct = [];
         $requiresDiscountHolder = false;
 
         // Fetch every distinct product referenced by the cart in one
@@ -443,8 +458,6 @@ class SalesController extends BaseCrudController
                 return $this->apiFail("Quantity must be greater than zero for product: {$product->name}", 422);
             }
 
-            $requiredQtyByProduct[$item['product_id']] = ($requiredQtyByProduct[$item['product_id']] ?? 0) + $quantity;
-
             // A catalog line's price may legitimately be zero (a giveaway,
             // a bundled component) where a custom item's may not, so this is
             // `< 0` rather than the `<= 0` the custom branch above uses.
@@ -518,39 +531,14 @@ class SalesController extends BaseCrudController
             $payload['discount_id_number'] = null;
         }
 
-        // --- Validate stock: every tracked product must have enough on hand
-        // at this store for the cumulative quantity requested (a product
-        // appearing on two lines needs both added together checked at once) ---
-        // One query for every distinct product's inventory row at this
-        // store, rather than one forProductAtStore() call per product.
-        $trackedProductIds = array_values(array_filter(
-            array_keys($requiredQtyByProduct),
-            static fn ($id) => (bool) $productsById[$id]->track_inventory
-        ));
-        $inventoryByProduct = $trackedProductIds === []
-            ? []
-            : array_column(
-                $inventoryModel->whereIn('product_id', $trackedProductIds)->where('store_id', (int) $payload['store_id'])->findAll(),
-                null,
-                'product_id'
-            );
-
-        foreach ($requiredQtyByProduct as $productId => $requiredQty) {
-            $product = $productsById[$productId];
-            if (! (bool) $product->track_inventory) {
-                continue;
-            }
-
-            $inventory = $inventoryByProduct[$productId] ?? null;
-            $available = $inventory ? (float) $inventory->quantity : 0.0;
-
-            if (! $inventoryCalc->hasSufficientStock($available, $requiredQty)) {
-                return $this->apiFail(
-                    "Insufficient stock for {$product->name}: available {$available}, requested {$requiredQty}",
-                    422
-                );
-            }
-        }
+        // --- Stock is never a reason to refuse a sale ---
+        // The goods are physically at the counter; the system's count is
+        // what's behind (a delivery not yet received, a miscount). Refusing
+        // here only failed the sale at Pay with the customer waiting. The
+        // sale goes through and a tracked item's stock is allowed to go
+        // negative below — which puts it on the low-stock list (quantity at
+        // or below its reorder level) so someone recounts or receives it.
+        // Transfers still check stock: you can't send what you don't have.
 
         // --- Calculate subtotal / apply discount / calculate tax / calculate total ---
         $summary = $taxService->summarize($taxResults);
@@ -818,7 +806,24 @@ class SalesController extends BaseCrudController
         $saleItemModel = model(SaleItemModel::class);
         $transactionModel = model(InventoryTransactionModel::class);
 
+        // This branch's cost of each item right now, frozen onto the line so
+        // a later cost change never rewrites this sale's profit. Custom items
+        // have no catalog cost and stay NULL.
+        $costByProduct = [];
+        $catalogIds = array_values(array_unique(array_filter(array_map(static fn ($l) => $l['product_id'], $lineData))));
+        if ($catalogIds !== []) {
+            $costs = $db->table('store_product_prices')
+                ->select('product_id, cost_price')
+                ->where('store_id', (int) $payload['store_id'])
+                ->whereIn('product_id', $catalogIds)
+                ->get()->getResult();
+            foreach ($costs as $cost) {
+                $costByProduct[(int) $cost->product_id] = $cost->cost_price;
+            }
+        }
+
         foreach ($lineData as $line) {
+            $line['unit_cost'] = $line['product_id'] !== null ? ($costByProduct[(int) $line['product_id']] ?? null) : null;
             if ($saleItemModel->insert(['sale_id' => $saleId, ...$line]) === false) {
                 $db->transRollback();
 
@@ -864,6 +869,10 @@ class SalesController extends BaseCrudController
                 'method' => $payment['method'],
                 'amount' => $payment['amount'],
                 'reference' => $payment['reference'] ?? null,
+                // Extra references on a non-cash payment (approval code, trace no., last 4 digits…).
+                'reference_2' => self::paymentRef($payment['reference_2'] ?? null),
+                'reference_3' => self::paymentRef($payment['reference_3'] ?? null),
+                'reference_4' => self::paymentRef($payment['reference_4'] ?? null),
                 'paid_at' => date('Y-m-d H:i:s'),
             ], true);
 
@@ -1091,7 +1100,7 @@ class SalesController extends BaseCrudController
                 'item_count' => $count,
                 'amount' => $payload['amount'] ?? null,
                 'reason' => $payload['reason'],
-            ]);
+            ] + $this->cancelledCartDetail($payload));
         }
 
         return $this->ok(null, 'Void recorded');
@@ -1180,12 +1189,82 @@ class SalesController extends BaseCrudController
             'reason' => $payload['reason'],
             'approved_by' => $approver->name,
             'approved_by_id' => (int) $approver->id,
-        ]);
+        ] + $this->cancelledCartDetail($payload));
 
         return $this->ok([
             'approved_by' => $approver->name,
             'approved_by_id' => (int) $approver->id,
         ], 'Cancellation approved');
+    }
+
+    /** An extra payment reference: trimmed, empty as NULL, cut to the column's 100 characters. */
+    private static function paymentRef(mixed $value): ?string
+    {
+        $value = is_scalar($value) ? trim((string) $value) : '';
+
+        return $value === '' ? null : mb_substr($value, 0, 100);
+    }
+
+    /**
+     * What a cancelled cart held, kept with its audit row so the
+     * Cancelled sales report can show it line by line: the branch,
+     * register and customer, and each line (voided ones flagged — they
+     * were already taken off before the cancel). Everything is checked
+     * against the caller's company and stores; anything that doesn't
+     * belong is dropped rather than failing the cancel, which must
+     * never be blocked by a reporting detail.
+     *
+     * @return array<string, mixed>
+     */
+    private function cancelledCartDetail(array $payload): array
+    {
+        $auth = Services::authContext();
+        $db = Database::connect();
+        $detail = [];
+
+        $storeId = (int) ($payload['store_id'] ?? 0);
+        if ($storeId > 0
+            && ($auth->allowedStoreIds === null || in_array($storeId, $auth->allowedStoreIds, true))
+            && $db->table('stores')->where(['id' => $storeId, 'company_id' => $auth->companyId])->countAllResults() > 0) {
+            $detail['store_id'] = $storeId;
+
+            $registerId = (int) ($payload['register_id'] ?? 0);
+            if ($registerId > 0 && $db->table('registers')->where(['id' => $registerId, 'store_id' => $storeId])->countAllResults() > 0) {
+                $detail['register_id'] = $registerId;
+            }
+        }
+
+        $customerId = (int) ($payload['customer_id'] ?? 0);
+        if ($customerId > 0 && $db->table('customers')->where(['id' => $customerId, 'company_id' => $auth->companyId])->countAllResults() > 0) {
+            $detail['customer_id'] = $customerId;
+        }
+
+        $lines = [];
+        foreach (array_slice(is_array($payload['lines'] ?? null) ? $payload['lines'] : [], 0, 200) as $line) {
+            if (! is_array($line) || trim((string) ($line['name'] ?? '')) === '') {
+                continue;
+            }
+            $lines[] = [
+                'name' => mb_substr(trim((string) $line['name']), 0, 150),
+                'code' => mb_substr(trim((string) ($line['code'] ?? '')), 0, 60) ?: null,
+                'qty' => round((float) ($line['qty'] ?? 0), 3),
+                'price' => round((float) ($line['price'] ?? 0), 2),
+                'discount' => round((float) ($line['discount'] ?? 0), 2),
+                'amount' => round((float) ($line['amount'] ?? 0), 2),
+                'voided' => ! empty($line['voided']),
+            ];
+        }
+        // The audit row's `changes` column holds 64KB; a huge cart keeps
+        // its first lines and says the rest were left off.
+        while ($lines !== [] && strlen((string) json_encode($lines)) > 50000) {
+            array_pop($lines);
+            $detail['lines_truncated'] = true;
+        }
+        if ($lines !== []) {
+            $detail['lines'] = $lines;
+        }
+
+        return $detail;
     }
 
     /** POST /api/v1/sales/{id}/void  body: { reason? } */

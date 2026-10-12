@@ -26,6 +26,8 @@ interface Props {
   onClose: () => void;
   onAdjust: (row: InventoryStockRow) => void;
   onTransfer: (row: InventoryStockRow) => void;
+  /** Whether this user can send stock anywhere (they may work at one branch but send to others). */
+  canTransfer?: boolean;
   /** Reorder level changed — the list behind should refresh. */
   onChanged: () => void;
 }
@@ -38,7 +40,7 @@ function SectionLabel({ children }: { children: string }) {
   );
 }
 
-export function ProductStockDrawer({ row, storeId, stores, onClose, onAdjust, onTransfer, onChanged }: Props) {
+export function ProductStockDrawer({ row, storeId, stores, onClose, onAdjust, onTransfer, canTransfer, onChanged }: Props) {
   const { user, hasPermission } = useAuth();
   const notify = useSnackbar();
   const [byStore, setByStore] = useState<ProductStockByStore[] | null>(null);
@@ -159,7 +161,7 @@ export function ProductStockDrawer({ row, storeId, stores, onClose, onAdjust, on
                       Adjust
                     </Button>
                   )}
-                  {hasPermission('inventory.transfer') && stores.length > 1 && (
+                  {(canTransfer ?? (hasPermission('inventory.transfer') && stores.length > 1)) && (
                     <Button fullWidth variant="outlined" startIcon={<SwapHorizIcon />} onClick={() => onTransfer(row)}>
                       Transfer
                     </Button>

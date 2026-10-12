@@ -28,9 +28,9 @@ interface Props {
    */
   selectedKey: string | null;
   /**
-   * Tapping a row selects it, which is what reveals that line's controls
-   * (discount / quantity / void — see CartRow). Tapping the selected row
-   * again clears the selection and puts them away.
+   * Tapping a row selects it (the same selection F10 steps through), so
+   * keyboard shortcuts act on that line. Tapping the selected row again
+   * clears the selection. The quantity and void controls are always shown.
    */
   onSelectLine: (key: string) => void;
   /** ReceiptPanel's own scrollable cart list — see scrollRowIntoView below for why this is threaded through instead of calling row.scrollIntoView() directly. */
@@ -78,34 +78,12 @@ function scrollRowIntoView(container: HTMLElement, row: HTMLElement, align: 'cen
   container.scrollTo({ top: target, behavior: smooth ? 'smooth' : 'auto' });
 }
 
-// A monospace stack, not the UI's regular sans font, is what actually reads as "receipt" —
-// it's what every dot-matrix/thermal receipt printer renders in, and it's what keeps a column
-// of prices lining up by eye even without a real table underneath.
-const RECEIPT_FONT = 'ui-monospace, "SFMono-Regular", "Courier New", monospace';
+// Cart rows use the app's own font (Inter, from the theme) rather than a
+// typewriter monospace: it reads cleaner on screen, and tabular figures keep
+// a column of prices lined up just as well.
+const NUM = { fontVariantNumeric: 'tabular-nums' } as const;
 
 const CART_ROW_DOM_ID = (key: string) => `cart-row-${key}`;
-
-/**
- * The class the row's hover rule reaches for to reveal a line's controls
- * on a mouse, and the marker for everything that's hidden until then.
- */
-const REVEAL_CLASS = 'pos-cart-row-controls';
-
-/**
- * Hidden with `visibility` rather than `display: none` (or by not
- * rendering at all) so the controls keep occupying their space while
- * put away — every row stays exactly the height it is today, and
- * selecting one can never shove the rows under it out from beneath a
- * finger that's about to tap one of them. `visibility: hidden` also
- * takes them out of the tab order and the accessibility tree while
- * they're invisible, which `opacity: 0` alone would not.
- */
-const revealSx = (revealed: boolean) => ({
-  visibility: revealed ? ('visible' as const) : ('hidden' as const),
-  opacity: revealed ? 1 : 0,
-  transition: 'opacity 0.15s ease, visibility 0.15s ease',
-});
-
 
 export function Cart({ lines, lastAddedKey, selectedKey, onSelectLine, scrollContainerRef, onQuantityChange, onRequestVoid }: Props) {
   // Mirrors lastAddedKey but self-clears — the parent's key only changes on
@@ -234,317 +212,214 @@ const CartRow = memo(function CartRow({
   // empty a line would be a way around that.
   const atMinimum = line.quantity - step < step / 2;
 
+  // Quiet, small buttons: a cart is read far more than it's edited, so the
+  // controls sit on every row (no extra tap to reach them) but stay in the
+  // background until pointed at. 28px keeps them hittable on a tablet.
+  const stepBtnSx = {
+    width: 28,
+    height: 28,
+    p: 0,
+    color: 'text.secondary',
+    '&:hover': { bgcolor: 'background.paper', color: POS_ACCENT },
+  } as const;
+
   return (
     <Box
       id={CART_ROW_DOM_ID(line.key)}
-      // Marked for the selection F10 steps through, and announced as
-      // the current row to assistive tech. Deliberately NOT focusable:
-      // focus belongs to the search box at all times so a scanner
-      // always has somewhere to type (see PosScreen's cart selection).
+      // Marked for the selection F10 steps through, and announced as the
+      // current row to assistive tech. Deliberately NOT focusable: focus
+      // stays on the search box so a scanner always has somewhere to type.
       aria-current={selected ? 'true' : undefined}
-      // The whole row is the target, not a dedicated handle — on a
-      // tablet the row is the only thing big enough to hit reliably,
-      // and there's nothing else a tap on a cart line could sensibly
-      // mean. Same selection F10 drives, so keyboard and touch land on
-      // one state rather than two parallel ones.
       onClick={() => onSelect(line.key)}
       sx={{
-        // Dashed rather than solid — the same "torn perforation" line every
-        // printed receipt uses between line items, instead of a spreadsheet
-        // row border.
-        //
-        // The row is also the tap target that selects a line (see onClick
-        // below), so the vertical padding is sized for a finger rather
-        // than for the two lines of type it wraps.
-        py: 1.15,
-        // Left padding specifically clears the highlight rule drawn at
-        // this box's leading edge — without it the product name sits
-        // flush against that bar the moment a row lights up. The dashed
-        // divider is on this same box, so it still spans the full width
-        // rather than being inset along with the content.
+        // One compact row per item: the name and its details on the left,
+        // the quantity stepper, amount and void on the right. Dashed divider,
+        // like the perforation between lines on a printed receipt.
+        display: 'grid',
+        gridTemplateColumns: 'minmax(0, 1fr) auto auto',
+        alignItems: 'center',
+        columnGap: 1,
+        py: 0.6,
         px: 1,
         borderBottom: '1px dashed',
         borderColor: 'divider',
-        // A brief marker on whatever a scan just touched — fades back out
-        // on its own once `highlighted` clears (see Cart's highlightKey
-        // timeout) rather than needing a second transition to reverse.
-        //
-        // An accent rule down the leading edge plus a barely-there wash,
-        // rather than the flat 12%-opacity block this replaced: that read
-        // as a coloured panel bolted onto a white receipt, and it muddied
-        // the monospace text sitting on top of it. The rule is drawn as an
-        // inset shadow so it costs no layout — a real border-left would
-        // indent every row by 3px whether highlighted or not.
-        //
-        // The F10 selection reuses the same two devices at full
-        // strength: a thicker leading rule and a slightly stronger
-        // wash. It has to carry on its own what a focus ring normally
-        // would — the row is never focused (the search box keeps focus
-        // for the scanner), so there's no browser-drawn ring to lean
-        // on and this is the only thing marking where the cashier is.
+        // The F10 selection and the brief flash on whatever was just
+        // scanned: a leading accent rule (an inset shadow, so it costs no
+        // layout) plus a faint wash.
         bgcolor: selected ? `${POS_ACCENT}14` : highlighted ? `${POS_ACCENT}0a` : 'transparent',
-        boxShadow: `inset ${selected ? 4 : 3}px 0 0 ${selected ? POS_ACCENT : highlighted ? POS_ACCENT : 'transparent'}`,
+        boxShadow: `inset ${selected ? 4 : 3}px 0 0 ${selected || highlighted ? POS_ACCENT : 'transparent'}`,
         transition: 'background-color 0.4s ease, box-shadow 0.4s ease, opacity 0.4s ease',
         cursor: 'pointer',
-        // Same dimming ProductCard gives an unpriced (equally un-actable)
-        // tile — a voided line is still fully legible (the whole point is
-        // that it stays readable, not that it's hidden away), just
-        // visibly taken out of play. Combined with the strikethrough and
-        // "Voided" tag on the amount below, rather than relying on either
-        // alone: opacity by itself reads as "this row hasn't loaded yet"
-        // on some monitors, and strikethrough alone is easy to miss at a
-        // glance on a busy cart.
+        // A voided line stays readable, just visibly out of play — dimmed,
+        // struck through, and tagged "Voided".
         opacity: line.voided ? 0.6 : 1,
         '&:hover': { bgcolor: selected ? `${POS_ACCENT}14` : highlighted ? `${POS_ACCENT}0a` : 'action.hover' },
+        '&:hover .cart-stepper, & .cart-stepper:focus-within': { opacity: 1, visibility: 'visible' },
         '&:last-of-type': { borderBottom: 'none' },
-        // A mouse doesn't need the extra click: hovering a row is already
-        // an unambiguous "this line", so the controls come out under the
-        // cursor exactly as they always did and nothing about desktop use
-        // changes. Guarded by `hover: hover` because a touch screen
-        // reports a *sticky* hover — the last-tapped row would keep its
-        // controls out permanently, which is the behaviour being replaced.
-        '@media (hover: hover)': {
-          [`&:hover .${REVEAL_CLASS}`]: { visibility: 'visible', opacity: 1 },
-        },
       }}
     >
-      {/* Line 1, receipt-style: description on the left, extended price on the right.
-          alignItems is flex-start rather than the row's usual baseline —
-          the left side now carries two lines (name, then the identifier
-          below), and baseline-aligning a two-line block against the
-          single-line price read oddly; flex-start keeps the price level
-          with the top line, where it was before this was added. */}
-      <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 1.5 }}>
-        <Box sx={{ minWidth: 0 }}>
-          {/* Typography defaults to a 1.5 line-height meant for paragraphs — left alone, that padded
-              each of these two lines far more than the row's own py did. */}
-          <Typography
-            sx={{
-              fontFamily: RECEIPT_FONT,
-              fontWeight: 700,
-              fontSize: 15,
-              lineHeight: 1.25,
-              textDecoration: line.voided ? 'line-through' : 'none',
-            }}
-            noWrap
-            title={line.product.name}
-          >
-            {line.product.name}
+      {/* Name, then one small line: code · qty × price · discount. */}
+      <Box sx={{ minWidth: 0 }}>
+        <Typography
+          sx={{
+            fontWeight: 600,
+            fontSize: 14,
+            lineHeight: 1.3,
+            letterSpacing: '-0.005em',
+            color: 'text.primary',
+            textDecoration: line.voided ? 'line-through' : 'none',
+          }}
+          noWrap
+          title={line.product.name}
+        >
+          {line.product.name}
+        </Typography>
+        <Stack direction="row" spacing={0.75} sx={{ alignItems: 'baseline', minWidth: 0, mt: 0.15 }}>
+          <Typography noWrap sx={{ fontSize: 12.5, lineHeight: 1.35, color: 'text.secondary', flexShrink: 0, ...NUM }}>
+            <Box component="span" sx={{ color: 'text.primary', fontWeight: 600 }}>
+              {formatQuantity(line.quantity, line.unit?.abbreviation ?? null, line.unit?.decimal_places ?? 0)}
+            </Box>
+            {' × '}
+            {formatMoney(line.unitPrice)}
           </Typography>
-          {/* Whichever code a scanner would actually read for this line —
-              the barcode when one's set, the store's own SKU otherwise,
-              same preference order the search box's own exact-match
-              lookup uses. Quiet by design: this identifies the line, it
-              doesn't need the weight of the name above it. Skipped for a
-              custom item — there's no real catalog code behind one to
-              show. */}
-          {!line.isCustom && (
-            <Tooltip title={line.product.barcode ? `Barcode: ${line.product.barcode}` : `SKU: ${line.product.sku}`}>
-              <Typography
-                noWrap
-                sx={{ fontFamily: RECEIPT_FONT, fontSize: 11, lineHeight: 1.35, color: 'text.disabled', cursor: 'help' }}
-              >
-                {line.product.barcode ?? line.product.sku}
+          {line.discount > 0 && (
+            <Tooltip title={`${discountLabel ?? 'Discount'}: -${formatMoney(line.discount)}`}>
+              <Typography noWrap sx={{ fontSize: 12.5, lineHeight: 1.35, fontWeight: 600, color: 'success.main', flexShrink: 0, ...NUM }}>
+                -{formatMoney(line.discount)}
               </Typography>
             </Tooltip>
           )}
-        </Box>
-        <Stack direction="row" spacing={0.75} sx={{ alignItems: 'baseline', flexShrink: 0 }}>
-          {/* The explicit tag, not just the strikethrough on the amount
-              next to it — strikethrough alone is easy to miss at a glance
-              on a busy cart, and this is the one thing on the row that
-              has to be unmissable. Same shape as
-              CartActionsRow's own tinted badges, in error red rather than
-              the accent blue everything else here uses, since this is the
-              one label on a cart row that means "this no longer counts",
-              not "here's a property of this line". */}
+          {/* Whichever code a scanner reads for this line: the barcode, or the SKU. Not for a custom item. */}
+          {!line.isCustom && (
+            <Tooltip title={line.product.barcode ? `Barcode: ${line.product.barcode}` : `SKU: ${line.product.sku}`}>
+              <Typography noWrap sx={{ fontSize: 11.5, lineHeight: 1.35, color: 'text.disabled', cursor: 'help', minWidth: 0, ...NUM }}>
+                · {line.product.barcode ?? line.product.sku}
+              </Typography>
+            </Tooltip>
+          )}
+        </Stack>
+      </Box>
+
+      {/* Quantity stepper — shown on the selected row (tap it, or F10) and
+          on hover, hidden otherwise so a long cart reads as a clean list.
+          Hidden with visibility rather than removed, so the amounts column
+          never shifts.
+          It can't reach zero (see atMinimum): taking a line off entirely is
+          the Void button's job, which a supervisor may need to approve.
+          stopPropagation so pressing it doesn't also toggle the row's
+          selection. Nothing to adjust once a line is voided. */}
+      {line.voided ? (
+        <Box />
+      ) : (
+        <Stack
+          direction="row"
+          className="cart-stepper"
+          onClick={(e) => e.stopPropagation()}
+          sx={{
+            alignItems: 'center',
+            borderRadius: 999,
+            bgcolor: 'action.hover',
+            p: '1px',
+            opacity: selected ? 1 : 0,
+            visibility: selected ? 'visible' : 'hidden',
+            transition: 'opacity 0.15s ease, visibility 0.15s',
+          }}
+        >
+          <Tooltip title={atMinimum ? 'Use Void to remove this item' : 'Reduce quantity'}>
+            {/* span: a disabled button fires no events, so the hint would never show. */}
+            <span>
+              <IconButton onClick={() => onQuantityChange(line.key, line.quantity - step)} disabled={atMinimum} aria-label="Reduce quantity" sx={stepBtnSx}>
+                <RemoveIcon sx={{ fontSize: 16 }} />
+              </IconButton>
+            </span>
+          </Tooltip>
+          <Typography sx={{ fontSize: 13.5, fontWeight: 700, minWidth: 26, textAlign: 'center', color: 'text.primary', ...NUM }}>
+            {formatQuantity(line.quantity, null, line.unit?.decimal_places ?? 0)}
+          </Typography>
+          <Tooltip title="Increase quantity">
+            <IconButton onClick={() => onQuantityChange(line.key, line.quantity + step)} aria-label="Increase quantity" sx={stepBtnSx}>
+              <AddIcon sx={{ fontSize: 16 }} />
+            </IconButton>
+          </Tooltip>
+        </Stack>
+      )}
+
+      {/* Amount (with its tax letter, where a BIR receipt prints it), then void. */}
+      <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', justifyContent: 'flex-end', minWidth: 104 }}>
+        <Box sx={{ textAlign: 'right' }}>
           {line.voided && (
             <Box
               component="span"
               sx={{
-                px: 0.6,
-                py: 0.1,
-                borderRadius: 0.75,
-                fontSize: 10.5,
+                display: 'block',
+                fontSize: 10,
                 fontWeight: 800,
                 letterSpacing: '0.04em',
                 textTransform: 'uppercase',
                 color: 'error.main',
-                bgcolor: (t) => `color-mix(in srgb, ${t.palette.error.main} 12%, transparent)`,
+                lineHeight: 1.2,
               }}
             >
               Voided
             </Box>
           )}
-          <Typography
-            sx={{
-              fontFamily: RECEIPT_FONT,
-              fontWeight: 700,
-              fontSize: 15,
-              lineHeight: 1.25,
-              fontVariantNumeric: 'tabular-nums',
-              whiteSpace: 'nowrap',
-              textDecoration: line.voided ? 'line-through' : 'none',
-              color: line.voided ? 'text.disabled' : undefined,
-            }}
-          >
-            {formatMoney(totals.gross)}
-          </Typography>
-          {/* Trailing the amount, exactly where a BIR receipt prints it.
-              Deliberately quiet — it's a classification a customer checks
-              on request, not something a cashier reads every line. Not
-              shown at all once voided: this line no longer contributes
-              to any VAT total, so the classification has nothing left to
-              describe. */}
-          {!line.voided && (
-            <Tooltip title={TAX_INDICATOR_LABELS[indicator] ?? indicator}>
-              <Typography
-                component="span"
-                sx={{ fontFamily: RECEIPT_FONT, fontSize: 12, fontWeight: 700, color: 'text.disabled', cursor: 'help' }}
-              >
-                {indicator}
-              </Typography>
-            </Tooltip>
-          )}
-        </Stack>
-      </Stack>
-
-      {/* Line 2: the qty × unit-price breakdown a receipt prints under the description, plus the
-          only editable controls this line has (the printed page has none) at the trailing edge. */}
-      <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', mt: 0.25, gap: 1 }}>
-        <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', minWidth: 0 }}>
-          <Typography sx={{ fontFamily: RECEIPT_FONT, fontSize: 13, lineHeight: 1.25, color: 'text.secondary', whiteSpace: 'nowrap' }}>
-            {formatQuantity(line.quantity, line.unit?.abbreviation ?? null, line.unit?.decimal_places ?? 0)} × {formatMoney(line.unitPrice)}
-          </Typography>
-          {/* A figure printed on the receipt once a discount has actually
-              landed on this line — informational only. Discounts are
-              chosen once for the whole sale via the Discount control
-              (F5, see CartActionsRow), not per row any more, so there's
-              nothing here to click. */}
-          {line.discount > 0 && (
-            <Tooltip title={`${discountLabel ?? 'Discount'}: -${formatMoney(line.discount)}`}>
-              <Typography variant="caption" sx={{ fontWeight: 700, fontSize: 13, color: 'success.main' }}>
-                -{formatMoney(line.discount)}
-              </Typography>
-            </Tooltip>
-          )}
-        </Stack>
-
-        {/* Put away until this row is the selected one. A cart is read far
-            more often than it's edited — a cashier scans, the customer
-            watches the list, and only occasionally does a line need
-            fixing — so a stepper and a void button repeated down every
-            row was permanent clutter over what is meant to read as a
-            printed receipt, and on a tablet it was four small targets per
-            line sitting close enough together to mis-tap. Revealing them
-            on the tapped row alone means the cashier commits to a line
-            first, then acts on it.
-
-            stopPropagation because these sit inside the row's own click
-            target: without it, adjusting a quantity would bubble up,
-            toggle the selection back off and take the very buttons being
-            pressed away mid-adjustment.
-
-            Not rendered at all once voided — there's nothing left to
-            correct or void a second time on a line that's already been
-            taken off the sale (see CartLine.voided), so the row simply
-            has no trailing controls rather than a revealed pair that
-            would only get in the way. */}
-        {!line.voided && (
-        <Stack
-          direction="row"
-          spacing={0.75}
-          className={REVEAL_CLASS}
-          onClick={(e) => e.stopPropagation()}
-          sx={{ alignItems: 'center', flexShrink: 0, ...revealSx(selected) }}
-        >
-          {/* Quantity correction is unauthorized on purpose — a mis-scan
-              fixed mid-queue shouldn't need a supervisor walked over, and
-              nothing here can reach zero (see atMinimum). Clearing a line
-              outright is the gated action. */}
-          {/* A soft pill track with the buttons floating inside it, rather
-              than the boxed-and-divided control this replaced — three
-              hairline-separated cells read like a spreadsheet widget next
-              to the receipt's clean type. 38px outer footprint: the 34px
-              buttons plus the track's own 2px inset, sized so a quantity
-              can be corrected with a finger mid-queue. */}
-          <Stack
-            direction="row"
-            sx={{
-              alignItems: 'center',
-              borderRadius: 999,
-              bgcolor: 'action.hover',
-              p: '2px',
-            }}
-          >
-            <Tooltip title={atMinimum ? 'Use Void to remove this item' : 'Reduce quantity'}>
-              {/* span, because a disabled MUI button doesn't fire the
-                  events Tooltip listens for and would show nothing at
-                  exactly the moment the hint is most useful. */}
-              <span>
-                <IconButton
-                  onClick={() => onQuantityChange(line.key, line.quantity - step)}
-                  disabled={atMinimum}
-                  aria-label="Reduce quantity"
-                  sx={{
-                    width: 34,
-                    height: 34,
-                    p: 0,
-                    color: 'text.secondary',
-                    // Lifts out of the track on hover as a white disc —
-                    // the affordance the removed borders used to carry.
-                    '&:hover': { bgcolor: 'background.paper', color: POS_ACCENT },
-                  }}
-                >
-                  <RemoveIcon sx={{ fontSize: 19 }} />
-                </IconButton>
-              </span>
-            </Tooltip>
+          <Stack direction="row" spacing={0.5} sx={{ alignItems: 'baseline', justifyContent: 'flex-end' }}>
             <Typography
               sx={{
-                fontFamily: RECEIPT_FONT,
-                fontSize: 14,
                 fontWeight: 700,
-                minWidth: 32,
-                textAlign: 'center',
-                fontVariantNumeric: 'tabular-nums',
+                fontSize: 14.5,
+                lineHeight: 1.25,
+                letterSpacing: '-0.01em',
+                color: 'text.primary',
+                ...NUM,
+                whiteSpace: 'nowrap',
+                textDecoration: line.voided ? 'line-through' : 'none',
+                ...(line.voided ? { color: 'text.disabled' } : {}),
               }}
             >
-              {formatQuantity(line.quantity, null, line.unit?.decimal_places ?? 0)}
+              {formatMoney(totals.gross)}
             </Typography>
-            <Tooltip title="Increase quantity">
-              <IconButton
-                onClick={() => onQuantityChange(line.key, line.quantity + step)}
-                aria-label="Increase quantity"
-                sx={{
-                  width: 34,
-                  height: 34,
-                  p: 0,
-                  color: 'text.secondary',
-                  '&:hover': { bgcolor: 'background.paper', color: POS_ACCENT },
-                }}
-              >
-                <AddIcon sx={{ fontSize: 19 }} />
-              </IconButton>
-            </Tooltip>
+            {!line.voided && (
+              <Tooltip title={TAX_INDICATOR_LABELS[indicator] ?? indicator}>
+                <Box
+                  component="span"
+                  sx={{
+                    alignSelf: 'center',
+                    px: 0.5,
+                    borderRadius: '4px',
+                    fontSize: 10,
+                    fontWeight: 700,
+                    lineHeight: '16px',
+                    color: 'text.secondary',
+                    bgcolor: 'action.hover',
+                    cursor: 'help',
+                  }}
+                >
+                  {indicator}
+                </Box>
+              </Tooltip>
+            )}
           </Stack>
-
-          <Tooltip title="Void item (needs supervisor approval)">
+        </Box>
+        {!line.voided && (
+          <Tooltip title="Void item (may need supervisor approval)">
             <IconButton
-              onClick={() => onRequestVoid(line)}
+              onClick={(e) => {
+                e.stopPropagation();
+                onRequestVoid(line);
+              }}
               aria-label="Void item"
               sx={{
-                width: 38,
-                height: 38,
+                width: 28,
+                height: 28,
                 p: 0,
-                color: 'text.secondary',
+                color: 'text.disabled',
                 '&:hover': { color: 'error.main', backgroundColor: (t) => `color-mix(in srgb, ${t.palette.error.main} 12%, transparent)` },
               }}
             >
-              <BlockOutlinedIcon sx={{ fontSize: 20 }} />
+              <BlockOutlinedIcon sx={{ fontSize: 17 }} />
             </IconButton>
           </Tooltip>
-        </Stack>
         )}
       </Stack>
     </Box>

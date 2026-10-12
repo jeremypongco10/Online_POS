@@ -28,12 +28,15 @@ class AddReturnApprovalAndExchanges extends Migration
         $this->forge->addColumn('returns', [
             'exchange_sale_id' => ['type' => 'BIGINT', 'constraint' => 20, 'unsigned' => true, 'null' => true, 'after' => 'cash_session_id'],
         ]);
-        $this->db->query('ALTER TABLE returns ADD INDEX returns_exchange_sale_id (exchange_sale_id)');
+        // Portable SQL (MySQL and the SQLite test database alike).
+        $this->db->query('CREATE INDEX returns_exchange_sale_id ON returns (exchange_sale_id)');
     }
 
     public function down()
     {
-        $this->db->query('ALTER TABLE returns DROP INDEX returns_exchange_sale_id');
+        $this->db->query($this->db->DBDriver === 'MySQLi'
+            ? 'DROP INDEX returns_exchange_sale_id ON returns'
+            : 'DROP INDEX returns_exchange_sale_id');
         $this->forge->dropColumn('returns', 'exchange_sale_id');
         $this->forge->dropColumn('companies', 'require_return_approval');
     }

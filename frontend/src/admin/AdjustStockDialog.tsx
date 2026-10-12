@@ -19,6 +19,7 @@ import AddIcon from '@mui/icons-material/Add';
 import RemoveIcon from '@mui/icons-material/Remove';
 import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
+import { storeLabel } from '../storeLabel';
 
 type Mode = 'add' | 'remove' | 'count';
 
@@ -134,7 +135,7 @@ export function AdjustStockDialog({ open, stores, initialStoreId, initialProduct
             required
             value={storeId}
             onChange={changeStore}
-            options={stores.map((s) => ({ value: String(s.id), label: s.name }))}
+            options={stores.map((s) => ({ value: String(s.id), label: storeLabel(s) }))}
             // One store: it is shown, but there is nothing to choose.
             disabled={stores.length === 1}
           />

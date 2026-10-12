@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { formatMoney } from '../../pos/format';
-import { currencySymbol } from '../../regional';
+import { currencySymbol, companyDateParts, companyDaysAgo, companyMonthDate, companyToday } from '../../regional';
 import { exportCsv, exportExcel, exportFileName } from '../exportTable';
 import { printReport } from '../printReport';
 
@@ -64,41 +64,14 @@ export interface DateRange {
 
 /** Quick picks above every report. `all` leaves both dates empty. */
 export const RANGE_PRESETS: { key: string; label: string; range: () => DateRange }[] = [
-  { key: 'today', label: 'Today', range: () => ({ from: iso(new Date()), to: iso(new Date()) }) },
-  {
-    key: 'yesterday',
-    label: 'Yesterday',
-    range: () => {
-      const d = new Date(Date.now() - 86_400_000);
-      return { from: iso(d), to: iso(d) };
-    },
-  },
-  { key: '7d', label: 'Last 7 days', range: () => ({ from: iso(new Date(Date.now() - 6 * 86_400_000)), to: iso(new Date()) }) },
-  { key: '30d', label: 'Last 30 days', range: () => ({ from: iso(new Date(Date.now() - 29 * 86_400_000)), to: iso(new Date()) }) },
-  {
-    key: 'month',
-    label: 'This month',
-    range: () => {
-      const d = new Date();
-      return { from: iso(new Date(d.getFullYear(), d.getMonth(), 1)), to: iso(d) };
-    },
-  },
-  {
-    key: 'last-month',
-    label: 'Last month',
-    range: () => {
-      const d = new Date();
-      return { from: iso(new Date(d.getFullYear(), d.getMonth() - 1, 1)), to: iso(new Date(d.getFullYear(), d.getMonth(), 0)) };
-    },
-  },
-  {
-    key: 'year',
-    label: 'This year',
-    range: () => {
-      const d = new Date();
-      return { from: iso(new Date(d.getFullYear(), 0, 1)), to: iso(d) };
-    },
-  },
+  // All on the company's clock (see regional.ts), not the computer's.
+  { key: 'today', label: 'Today', range: () => ({ from: companyToday(), to: companyToday() }) },
+  { key: 'yesterday', label: 'Yesterday', range: () => ({ from: companyDaysAgo(1), to: companyDaysAgo(1) }) },
+  { key: '7d', label: 'Last 7 days', range: () => ({ from: companyDaysAgo(6), to: companyToday() }) },
+  { key: '30d', label: 'Last 30 days', range: () => ({ from: companyDaysAgo(29), to: companyToday() }) },
+  { key: 'month', label: 'This month', range: () => ({ from: companyMonthDate(0, 1), to: companyToday() }) },
+  { key: 'last-month', label: 'Last month', range: () => ({ from: companyMonthDate(-1, 1), to: companyMonthDate(0, 0) }) },
+  { key: 'year', label: 'This year', range: () => ({ from: `${companyDateParts().year}-01-01`, to: companyToday() }) },
   { key: 'all', label: 'All time', range: () => ({ from: '', to: '' }) },
 ];
 
@@ -188,3 +161,16 @@ export async function exportReport<T>(format: 'xlsx' | 'csv' | 'pdf', spec: Expo
     currency: spec.currency,
   });
 }
+
+/** Monday first, the way a shop's week runs; values are MySQL DAYOFWEEK (1 = Sunday). */
+export const WEEKDAYS: { dow: number; label: string }[] = [
+  { dow: 2, label: 'Mon' },
+  { dow: 3, label: 'Tue' },
+  { dow: 4, label: 'Wed' },
+  { dow: 5, label: 'Thu' },
+  { dow: 6, label: 'Fri' },
+  { dow: 7, label: 'Sat' },
+  { dow: 1, label: 'Sun' },
+];
+
+export const hourLabel = (h: number) => (h === 0 ? '12am' : h < 12 ? `${h}am` : h === 12 ? '12pm' : `${h - 12}pm`);

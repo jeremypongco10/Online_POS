@@ -79,9 +79,99 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/**
+ * Which printer this till uses, by Web Bluetooth device id — so after a
+ * reload the POS reattaches to THAT one (not just the first device the
+ * site was ever granted), and keeps trying to while it's switched off.
+ */
+const REMEMBERED_KEY = 'pos.bluetoothPrinterId';
+
+function rememberedId(): string | null {
+  try {
+    return localStorage.getItem(REMEMBERED_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** The remembered printer's name — survives a reload even where the browser can't hand the device back (no getDevices), so the reconnect picker can list only this printer. */
+const REMEMBERED_NAME_KEY = 'pos.bluetoothPrinterName';
+
+export function getRememberedPrinterName(): string | null {
+  try {
+    return localStorage.getItem(REMEMBERED_NAME_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function setRememberedName(name: string | null): void {
+  try {
+    if (name) localStorage.setItem(REMEMBERED_NAME_KEY, name);
+    else localStorage.removeItem(REMEMBERED_NAME_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function setRememberedId(id: string | null): void {
+  try {
+    if (id) localStorage.setItem(REMEMBERED_KEY, id);
+    else localStorage.removeItem(REMEMBERED_KEY);
+  } catch {
+    // Private mode / blocked storage: reconnect still works this session.
+  }
+}
+
+/** True once the cashier chose Disconnect — the one case we stop trying to get the printer back. */
+let manuallyDisconnected = false;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let retryAttempt = 0;
+/** 2s, 5s, 10s, then every 30s — quick after a blip, light on the battery while the printer is off. */
+const RETRY_DELAYS_MS = [2000, 5000, 10000, 30000];
+
+function clearRetry(): void {
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+}
+
+/** Keeps trying to get the remembered printer back until it answers or the cashier disconnects. */
+function scheduleReconnect(): void {
+  if (manuallyDisconnected || !device || retryTimer) return;
+  const delay = RETRY_DELAYS_MS[Math.min(retryAttempt, RETRY_DELAYS_MS.length - 1)];
+  retryAttempt += 1;
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    if (manuallyDisconnected || !device || state.status === 'connected') return;
+    attachToDevice(device).catch(() => {
+      setState({ status: 'disconnected' });
+      scheduleReconnect();
+    });
+  }, delay);
+}
+
 function handleGattDisconnected(): void {
   writeCharacteristic = null;
-  setState({ status: 'disconnected', deviceName: null });
+  // Keep the name: it's the same printer, just out of reach for now.
+  setState({ status: 'disconnected' });
+  scheduleReconnect();
+}
+
+/** Rejects if `promise` hasn't settled within `ms` — a GATT connect to a printer that's off can hang a long time. */
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('The printer did not answer — is it switched on and in range?')), ms);
+    promise.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(t);
+        reject(e);
+      }
+    );
+  });
 }
 
 async function resolveWriteCharacteristic(server: BluetoothRemoteGATTServer): Promise<BluetoothRemoteGATTCharacteristic> {
@@ -115,7 +205,7 @@ async function resolveWriteCharacteristic(server: BluetoothRemoteGATTServer): Pr
  * reconnect (see reconnectRememberedPrinter) doesn't need to show the
  * picker again.
  */
-export async function connectBluetoothPrinter(): Promise<void> {
+export async function connectBluetoothPrinter(options: { rememberedOnly?: boolean } = {}): Promise<void> {
   if (!isWebBluetoothSupported()) {
     throw new Error(
       'Bluetooth printing needs Chrome/Edge on Android with this site trusted as a secure origin — see chrome://flags if this is a plain http:// address.'
@@ -124,10 +214,14 @@ export async function connectBluetoothPrinter(): Promise<void> {
 
   setState({ status: 'connecting', lastError: null });
   try {
-    const requested = await navigator.bluetooth!.requestDevice({
-      acceptAllDevices: true,
-      optionalServices: CANDIDATE_SERVICES.map((c) => c.service),
-    });
+    // Reconnecting after a reload: the picker lists only the printer this
+    // till used, so it's one obvious choice instead of every device nearby.
+    const name = options.rememberedOnly ? getRememberedPrinterName() : null;
+    const requested = await navigator.bluetooth!.requestDevice(
+      name
+        ? { filters: [{ name }], optionalServices: CANDIDATE_SERVICES.map((c) => c.service) }
+        : { acceptAllDevices: true, optionalServices: CANDIDATE_SERVICES.map((c) => c.service) }
+    );
     await attachToDevice(requested);
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Could not connect to the printer.';
@@ -137,13 +231,41 @@ export async function connectBluetoothPrinter(): Promise<void> {
 }
 
 async function attachToDevice(requested: BluetoothDevice): Promise<void> {
+  if (device !== requested) {
+    device?.removeEventListener('gattserverdisconnected', handleGattDisconnected);
+    requested.addEventListener('gattserverdisconnected', handleGattDisconnected);
+  }
   device = requested;
-  device.addEventListener('gattserverdisconnected', handleGattDisconnected);
+  manuallyDisconnected = false;
+  clearRetry();
 
   if (!device.gatt) throw new Error('This device has no GATT server to connect to.');
-  const server = await device.gatt.connect();
+  setState({ status: 'connecting', deviceName: device.name ?? 'Bluetooth printer' });
+  const server = await withTimeout(device.gatt.connect(), 10000);
   writeCharacteristic = await resolveWriteCharacteristic(server);
+  retryAttempt = 0;
+  setRememberedId(device.id);
+  if (device.name) setRememberedName(device.name);
   setState({ status: 'connected', deviceName: device.name ?? 'Bluetooth printer', lastError: null });
+}
+
+/**
+ * Used right before printing: if the printer dropped but we know which one
+ * it is, try to get it back for a few seconds — so a receipt still goes
+ * out silently instead of falling back to the browser's print window.
+ */
+export async function ensureBluetoothPrinter(timeoutMs = 4000): Promise<boolean> {
+  if (isBluetoothPrinterReady()) return true;
+  if (!device || manuallyDisconnected) return false;
+  clearRetry();
+  try {
+    await withTimeout(attachToDevice(device), timeoutMs);
+    return true;
+  } catch {
+    setState({ status: 'disconnected' });
+    scheduleReconnect();
+    return false;
+  }
 }
 
 /**
@@ -159,17 +281,43 @@ export async function reconnectRememberedPrinter(): Promise<void> {
   const bluetooth = navigator.bluetooth as Bluetooth & { getDevices?: () => Promise<BluetoothDevice[]> };
   if (typeof bluetooth.getDevices !== 'function') return;
 
+  // Coming back to the POS from the Back Office re-runs this — leave a
+  // printer that's already connected (or on its way) alone.
+  if (state.status !== 'disconnected' || (device && !manuallyDisconnected)) return;
+
   try {
     const known = await bluetooth.getDevices();
-    if (known.length === 0) return;
-    setState({ status: 'connecting', lastError: null });
-    await attachToDevice(known[0]);
+    // The printer this till chose last; the only granted device otherwise.
+    const id = rememberedId();
+    const target = (id ? known.find((d) => d.id === id) : undefined) ?? (known.length === 1 ? known[0] : undefined);
+    if (!target) return;
+    setState({ status: 'connecting', deviceName: target.name ?? 'Bluetooth printer', lastError: null });
+    try {
+      await attachToDevice(target);
+    } catch {
+      // Off or out of range right now — keep trying in the background,
+      // and jump in the moment it starts advertising, where supported.
+      setState({ status: 'disconnected' });
+      scheduleReconnect();
+      const watchable = target as BluetoothDevice & { watchAdvertisements?: () => Promise<void> };
+      if (typeof watchable.watchAdvertisements === 'function') {
+        target.addEventListener('advertisementreceived', () => {
+          if (state.status !== 'connected' && !manuallyDisconnected) ensureBluetoothPrinter(8000);
+        });
+        watchable.watchAdvertisements().catch(() => {});
+      }
+    }
   } catch {
     setState({ status: 'disconnected', deviceName: null });
   }
 }
 
+/** The cashier's own Disconnect: stop retrying and forget this printer until they connect one again. */
 export function disconnectBluetoothPrinter(): void {
+  manuallyDisconnected = true;
+  clearRetry();
+  setRememberedId(null);
+  setRememberedName(null);
   device?.gatt?.disconnect();
   writeCharacteristic = null;
   setState({ status: 'disconnected', deviceName: null });

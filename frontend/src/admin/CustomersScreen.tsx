@@ -205,7 +205,7 @@ export function CustomersScreen() {
     never_bought: 'Never bought',
     lapsed: `Lapsed (${lapsedDays}+ days)`,
     with_points: 'With points',
-    owes: 'Owes you (utang)',
+    owes: 'Customer balances',
   };
   const filterLabels = [
     segment ? `Showing: ${SEGMENT_LABEL[segment]}` : '',
@@ -224,7 +224,7 @@ export function CustomersScreen() {
       { header: 'Bought', width: 14, kind: 'money', value: (c) => n(c.bought) },
       { header: 'Refunded', width: 12, kind: 'money', value: (c) => n(c.refunded) },
       { header: 'Spent (net)', width: 14, kind: 'money', value: (c) => n(c.spent) },
-      { header: 'Owes (utang)', width: 13, kind: 'money', value: (c) => n(c.balance) },
+      { header: 'Balance', width: 13, kind: 'money', value: (c) => n(c.balance) },
       { header: 'Credit limit', width: 12, kind: 'money', value: (c) => n(c.credit_limit) },
       { header: 'Last visit', width: 14, value: (c) => (c.last_visit ? formatDate(c.last_visit, currency) : '') },
       ...(pointsVisible
@@ -335,7 +335,7 @@ export function CustomersScreen() {
     },
     {
       key: 'balance',
-      label: 'Owes',
+      label: 'Balance',
       align: 'right',
       sortKey: 'balance',
       render: (c) =>
@@ -441,8 +441,8 @@ export function CustomersScreen() {
           onClick={() => toggleSegment('lapsed')}
         />
         <FilterCard
-          label="Owes you"
-          hint={summary && n(summary.receivable) > 0 ? `${money(summary.receivable ?? 0)} in utang` : 'Utang not yet paid'}
+          label="Customer balances"
+          hint={summary && n(summary.receivable) > 0 ? `${money(summary.receivable ?? 0)} on account` : 'Charges not yet paid'}
           count={summary?.owing ?? null}
           unit="customers"
           css="var(--mui-palette-error-main)"

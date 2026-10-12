@@ -16,7 +16,7 @@ class SaleItemModel extends Model
 
     protected $allowedFields = [
         'sale_id', 'product_id', 'product_name', 'product_sku',
-        'tax_rate_id', 'tax_type', 'quantity', 'unit_price', 'discount', 'discount_type',
+        'tax_rate_id', 'tax_type', 'quantity', 'unit_price', 'unit_cost', 'discount', 'discount_type',
         'tax_rate', 'tax_amount', 'line_total',
     ];
 

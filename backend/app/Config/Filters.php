@@ -65,7 +65,7 @@ class Filters extends BaseFilters
         'after' => [
             'pagecache',   // Web Page Caching
             'performance', // Performance Metrics
-            'toolbar',     // Debug Toolbar
+            // 'toolbar' moved to $globals below, so it can skip the API.
         ],
     ];
 
@@ -96,6 +96,11 @@ class Filters extends BaseFilters
             // 'honeypot',
             // 'secureheaders',
             'requestLogger',
+            // The debug toolbar (development only) collects every query and
+            // writes a snapshot file on every request — for JSON, which never
+            // shows it, that was pure overhead (and the snapshot folder had
+            // grown to ~27,000 files it re-scans each time).
+            'toolbar' => ['except' => 'api/*'],
         ],
     ];
 

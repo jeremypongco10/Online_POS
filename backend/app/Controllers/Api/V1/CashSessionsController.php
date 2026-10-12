@@ -127,6 +127,152 @@ class CashSessionsController extends BaseCrudController
         return $this->created($this->model->find($id));
     }
 
+    private const EXPORT_LIMIT = 5000;
+
+    /**
+     * GET /api/v1/cash-sessions/directory
+     * The Back Office list: terminal, branch and cashier names joined in,
+     * filtered by branch, terminal, dates and outcome (open, short, over,
+     * balanced). An open drawer's Expected is computed live; a closed one
+     * keeps the figure frozen at close.
+     */
+    public function directory()
+    {
+        $builder = $this->directoryQuery()
+            ->select('cs.id, cs.register_id, cs.user_id, cs.opened_at, cs.closed_at, cs.opening_balance, cs.closing_balance, '
+                . 'cs.expected_balance, cs.difference, cs.status, cs.notes, '
+                . 'rg.name AS register_name, rg.store_id, s.name AS store_name, u.name AS cashier_name', false);
+
+        if ($this->request->getGet('all') === '1') {
+            [$perPage, $page] = [self::EXPORT_LIMIT, 1];
+        } else {
+            $perPage = max(1, min((int) ($this->request->getGet('per_page') ?? 15), 100));
+            $page = max(1, (int) ($this->request->getGet('page') ?? 1));
+        }
+        $total = $builder->countAllResults(false);
+
+        $sortParam = (string) $this->request->getGet('sort');
+        $direction = str_starts_with($sortParam, '-') ? 'DESC' : 'ASC';
+        $column = match (ltrim($sortParam, '-')) {
+            'closed_at' => 'cs.closed_at',
+            'difference' => 'cs.difference',
+            'closing_balance' => 'cs.closing_balance',
+            'opened_at' => 'cs.opened_at',
+            default => null,
+        };
+        if ($column === null) {
+            [$column, $direction] = ['cs.opened_at', 'DESC'];
+        }
+        $rows = $builder->orderBy($column, $direction)->orderBy('cs.id', 'DESC')->get($perPage, ($page - 1) * $perPage)->getResult();
+
+        foreach ($rows as $row) {
+            if ($row->status === 'open') {
+                $row->expected_balance = (string) $this->buildSummary($row)['expected_balance'];
+            }
+        }
+
+        return $this->ok($rows, '', [
+            'page' => $page,
+            'per_page' => $perPage,
+            'total' => $total,
+            'last_page' => (int) ceil($total / $perPage) ?: 1,
+        ]);
+    }
+
+    /**
+     * GET /api/v1/cash-sessions/directory/summary — the cards above the list.
+     * Open drawers are counted as of now (whatever the dates); the closed
+     * figures follow the branch, terminal and date filters.
+     */
+    public function directorySummary()
+    {
+        $open = $this->directoryQuery(false, false)
+            ->select('COUNT(*) AS n, COALESCE(SUM(cs.opening_balance), 0) AS opening', false)
+            ->where('cs.status', 'open')
+            ->get()->getRow();
+
+        $closed = $this->directoryQuery(false)
+            ->select('COUNT(*) AS n, '
+                . 'COALESCE(SUM(CASE WHEN cs.difference < 0 THEN 1 ELSE 0 END), 0) AS short_count, '
+                . 'COALESCE(SUM(CASE WHEN cs.difference < 0 THEN cs.difference ELSE 0 END), 0) AS short_total, '
+                . 'COALESCE(SUM(CASE WHEN cs.difference > 0 THEN 1 ELSE 0 END), 0) AS over_count, '
+                . 'COALESCE(SUM(CASE WHEN cs.difference > 0 THEN cs.difference ELSE 0 END), 0) AS over_total, '
+                . 'COALESCE(SUM(CASE WHEN cs.difference = 0 THEN 1 ELSE 0 END), 0) AS balanced_count, '
+                . 'COALESCE(SUM(cs.closing_balance), 0) AS counted_total', false)
+            ->where('cs.status', 'closed')
+            ->get()->getRow();
+
+        $company = model(\App\Models\CompanyModel::class)->find(Services::authContext()->companyId);
+
+        return $this->ok([
+            'open_count' => (int) $open->n,
+            'open_float' => round((float) $open->opening, 2),
+            'closed_count' => (int) $closed->n,
+            'short_count' => (int) $closed->short_count,
+            'short_total' => round((float) $closed->short_total, 2),
+            'over_count' => (int) $closed->over_count,
+            'over_total' => round((float) $closed->over_total, 2),
+            'balanced_count' => (int) $closed->balanced_count,
+            'net_difference' => round((float) $closed->short_total + (float) $closed->over_total, 2),
+            'counted_total' => round((float) $closed->counted_total, 2),
+            'company_name' => $company->trade_name ?? null,
+        ]);
+    }
+
+    /**
+     * Sessions the caller may see, with the list's filters applied.
+     * $withOutcome=false leaves out the open/short/over/balanced pick (the
+     * cards count each outcome themselves); $withDates=false leaves out the
+     * date range (an open drawer is open now, whenever it was opened).
+     */
+    private function directoryQuery(bool $withOutcome = true, bool $withDates = true): \CodeIgniter\Database\BaseBuilder
+    {
+        $get = fn (string $key) => trim((string) ($this->request->getGet($key) ?? ''));
+
+        $builder = Database::connect()->table('cash_sessions cs')
+            ->join('registers rg', 'rg.id = cs.register_id', 'left')
+            ->join('stores s', 's.id = rg.store_id', 'left')
+            ->join('users u', 'u.id = cs.user_id', 'left')
+            ->whereIn('cs.register_id', $this->allowedRegisterIds() ?: [0]);
+
+        if ($get('store_id') !== '') {
+            $builder->where('rg.store_id', (int) $get('store_id'));
+        }
+        if ($get('register_id') !== '') {
+            $builder->where('cs.register_id', (int) $get('register_id'));
+        }
+
+        $outcome = $withOutcome ? $get('outcome') : '';
+        // An open drawer is listed whatever its opening date.
+        if ($withDates && $outcome !== 'open') {
+            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $get('date_from'))) {
+                $builder->where('cs.opened_at >=', $get('date_from') . ' 00:00:00');
+            }
+            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $get('date_to'))) {
+                $builder->where('cs.opened_at <=', $get('date_to') . ' 23:59:59');
+            }
+        }
+
+        match ($outcome) {
+            'open' => $builder->where('cs.status', 'open'),
+            'closed' => $builder->where('cs.status', 'closed'),
+            'short' => $builder->where('cs.status', 'closed')->where('cs.difference <', 0),
+            'over' => $builder->where('cs.status', 'closed')->where('cs.difference >', 0),
+            'balanced' => $builder->where('cs.status', 'closed')->where('cs.difference', 0),
+            default => null,
+        };
+
+        if ($get('q') !== '') {
+            $builder->groupStart()
+                ->like('u.name', $get('q'))
+                ->orLike('rg.name', $get('q'))
+                ->orLike('cs.notes', $get('q'))
+                ->groupEnd();
+        }
+
+        return $builder;
+    }
+
     /** GET /api/v1/cash-sessions/{id}/movements */
     public function movements($id = null)
     {
@@ -134,7 +280,12 @@ class CashSessionsController extends BaseCrudController
             return $this->notFound();
         }
 
-        return $this->ok(model(CashMovementModel::class)->where('cash_session_id', $id)->orderBy('id', 'DESC')->findAll());
+        return $this->ok(model(CashMovementModel::class)
+            ->select('cash_movements.*, u.name AS user_name')
+            ->join('users u', 'u.id = cash_movements.user_id', 'left')
+            ->where('cash_session_id', $id)
+            ->orderBy('cash_movements.id', 'DESC')
+            ->findAll());
     }
 
     /**

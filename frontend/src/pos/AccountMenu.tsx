@@ -31,6 +31,7 @@ import { POS_ACCENT } from './format';
 import { formatDateTime, formatTime } from '../regional';
 import type { HeldSale } from './holdSale';
 import type { PosZoomControl } from './usePosZoom';
+import { storeLabel } from '../storeLabel';
 import {
   connectBluetoothPrinter,
   disconnectBluetoothPrinter,
@@ -251,7 +252,7 @@ export function AccountMenu({
               onChange={(v) => onStoreChange(Number(v))}
               fullWidth
               disabled={stores.length === 1}
-              options={stores.map((s) => ({ value: String(s.id), label: s.name }))}
+              options={stores.map((s) => ({ value: String(s.id), label: storeLabel(s) }))}
             />
             <SearchableSelect
               label="POS Terminal"

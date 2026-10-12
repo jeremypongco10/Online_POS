@@ -43,7 +43,7 @@ import {
 } from './discountTypes';
 import { computeDiscountAmounts, lineSubtotal, round2 } from './discountCalc';
 import { formatMoney, POS_ACCENT, posRaisedButtonSx } from './format';
-import { currencySymbol } from '../regional';
+import { currencySymbol, isPhilippineRegime } from '../regional';
 import { useAuth } from '../auth/AuthContext';
 import { IS_TOUCH } from '../isTouch';
 
@@ -454,7 +454,10 @@ export function DiscountDialog({
                 rather than scrolling to discover them. See
                 CATEGORY_COLUMNS for why the split falls where it does. */}
             <Stack direction={{ xs: 'column', md: 'row' }} spacing={{ xs: 1.5, md: 2 }} sx={{ alignItems: 'flex-start' }}>
-              {CATEGORY_COLUMNS.map((columnCategories, columnIndex) => (
+              {CATEGORY_COLUMNS.map((allCategories, columnIndex) => {
+                // Senior Citizen / PWD / BNPC are Philippine law — not offered under GST.
+                const columnCategories = allCategories.filter((c) => c !== 'government' || isPhilippineRegime(user?.tax_system));
+                return (
                 <Stack key={columnIndex} spacing={1.5} sx={{ flex: 1, minWidth: 0, width: '100%' }}>
                   {columnCategories.map((category) => (
                 <Box key={category}>
@@ -513,7 +516,8 @@ export function DiscountDialog({
                 </Box>
                   ))}
                 </Stack>
-              ))}
+                );
+              })}
             </Stack>
           </DialogContent>
 

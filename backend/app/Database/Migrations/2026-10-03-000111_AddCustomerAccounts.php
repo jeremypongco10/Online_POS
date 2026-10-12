@@ -28,7 +28,7 @@ use CodeIgniter\Database\Migration;
 class AddCustomerAccounts extends Migration
 {
     private const PERMISSIONS = [
-        'credit.approve' => ['Approve Charge Sales', 'Can approve a sale charged to a customer account (utang) at the register', 'returns.approve'],
+        'credit.approve' => ['Approve Charge Sales', 'Can approve a sale charged to a customer account at the register', 'returns.approve'],
         'credit.collect' => ['Collect Account Payments', 'Can receive a payment toward a customer account balance', 'sales.create'],
     ];
 

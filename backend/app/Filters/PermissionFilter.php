@@ -15,9 +15,13 @@ class PermissionFilter implements FilterInterface
 {
     public function before(RequestInterface $request, $arguments = null)
     {
-        $required = $arguments[0] ?? null;
+        // 'permission:a' needs a; 'permission:a,b,c' needs any one of them —
+        // for read-only lists several screens depend on (the branches you
+        // work at, your terminals), so a role isn't cut off from its own
+        // job by lacking the permission to *manage* that list in Settings.
+        $required = array_values(array_filter((array) $arguments, static fn ($p) => is_string($p) && $p !== ''));
 
-        if ($required === null) {
+        if ($required === []) {
             return $request;
         }
 
@@ -27,7 +31,15 @@ class PermissionFilter implements FilterInterface
             return $this->deny('Authentication required', 401);
         }
 
-        if (! $auth->hasPermission($required)) {
+        $allowed = false;
+        foreach ($required as $permission) {
+            if ($auth->hasPermission($permission)) {
+                $allowed = true;
+                break;
+            }
+        }
+
+        if (! $allowed) {
             return $this->deny('You do not have permission to perform this action', 403);
         }
 

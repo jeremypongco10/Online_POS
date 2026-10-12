@@ -9,6 +9,7 @@ use App\Models\InventoryTransactionModel;
 use App\Models\PaymentModel;
 use App\Models\SaleItemModel;
 use App\Models\SaleModel;
+use App\Models\SalesReturnModel;
 use App\Models\StoreModel;
 use CodeIgniter\Database\BaseBuilder;
 use Config\Database;
@@ -33,7 +34,7 @@ class ReportsController extends BaseApiController
      * inaccessible store_id resolves to no results, never someone
      * else's data); otherwise it's every store the caller can access.
      */
-    private function scopedStoreIds(): array
+    protected function scopedStoreIds(): array
     {
         $auth = Services::authContext();
         // As ints: the driver returns ids as strings, and the strict
@@ -53,7 +54,7 @@ class ReportsController extends BaseApiController
     }
 
     /** Applies company/store/from/to onto a builder already joined/aliased to `sales`, plus status='completed'. */
-    private function applyCompletedSalesFilters(BaseBuilder $builder, string $salesAlias = 'sales'): BaseBuilder
+    protected function applyCompletedSalesFilters(BaseBuilder $builder, string $salesAlias = 'sales'): BaseBuilder
     {
         $request = $this->request;
         // Training-mode sales are practice — stamped TRAINING, never real
@@ -73,121 +74,46 @@ class ReportsController extends BaseApiController
         return $builder;
     }
 
+    /**
+     * Completed returns in the caller's branches, dated by when the refund
+     * was made (not when the original sale was), with the request's branch
+     * and date filters. The basis of every returns report below.
+     */
+    protected function returnsBuilder(): BaseBuilder
+    {
+        $builder = Database::connect()->table('returns r')
+            ->join('stores st', 'st.id = r.store_id')
+            ->where('st.company_id', Services::authContext()->companyId)
+            ->where('r.status', SalesReturnModel::STATUS_COMPLETED)
+            ->whereIn('r.store_id', $this->scopedStoreIds() ?: [0]);
+        if ($from = $this->request->getGet('from')) {
+            $builder->where('r.return_date >=', $from);
+        }
+        if ($to = $this->request->getGet('to')) {
+            $builder->where('r.return_date <=', self::endOfDay($to));
+        }
+
+        return $builder;
+    }
+
     private const SALE_AGGREGATES = 'COUNT(*) AS sale_count, COALESCE(SUM(subtotal),0) AS subtotal, '
         . 'COALESCE(SUM(discount_total),0) AS discount_total, COALESCE(SUM(tax_total),0) AS tax_total, '
         . 'COALESCE(SUM(total),0) AS total';
-
-    /**
-     * GET /api/v1/reports/dashboard?store_id=&company_id=&date=
-     *
-     * Phase 21: one round trip for the whole dashboard — Today's Sales,
-     * Today's Transactions, Average Transaction, Top Products, Low
-     * Stock, Payment Breakdown, Sales by Store. `date` defaults to
-     * today but can be overridden to view a past day's dashboard.
-     * `store_id` omitted = "All Stores"; Sales by Store always breaks
-     * out every store regardless, so switching the selector to one
-     * store doesn't hide the comparison.
-     */
-    public function dashboard()
-    {
-        $request = $this->request;
-        $companyId = Services::authContext()->companyId;
-        $storeIds = $this->scopedStoreIds() ?: [0];
-        $date = $request->getGet('date') ?: date('Y-m-d');
-        $rangeStart = "{$date} 00:00:00";
-        $rangeEnd = "{$date} 23:59:59";
-
-        $salesBuilder = model(SaleModel::class)->builder();
-        $salesBuilder->where('status', 'completed')
-            ->where('is_training', 0)
-            ->where('sale_date >=', $rangeStart)
-            ->where('sale_date <=', $rangeEnd)
-            ->where('company_id', $companyId)
-            ->whereIn('store_id', $storeIds);
-        $summary = $salesBuilder->select('COUNT(*) AS transaction_count, COALESCE(SUM(total),0) AS total_sales')
-            ->get()->getFirstRow();
-
-        $transactionCount = (int) $summary->transaction_count;
-        $totalSales = (float) $summary->total_sales;
-        $averageTransaction = $transactionCount > 0 ? round($totalSales / $transactionCount, 2) : 0.0;
-
-        $topProductsBuilder = model(SaleItemModel::class)->builder();
-        $topProductsBuilder->select(
-            'sale_items.product_id, p.name AS product_name, '
-            . 'SUM(sale_items.quantity) AS total_quantity, SUM(sale_items.line_total) AS total_revenue'
-        )
-            ->join('sales', 'sales.id = sale_items.sale_id')
-            ->join('products p', 'p.id = sale_items.product_id', 'left')
-            ->where('sales.status', 'completed')
-            ->where('sales.is_training', 0)
-            ->where('sales.sale_date >=', $rangeStart)
-            ->where('sales.sale_date <=', $rangeEnd)
-            ->where('sales.company_id', $companyId)
-            ->whereIn('sales.store_id', $storeIds);
-        $topProducts = $topProductsBuilder->groupBy('sale_items.product_id, p.name')
-            ->orderBy('total_quantity', 'DESC')
-            ->limit(5)
-            ->get()->getResult();
-
-        $lowStockBuilder = model(InventoryModel::class)->builder();
-        $lowStockBuilder->select('inventory.id, inventory.product_id, inventory.store_id, inventory.quantity, inventory.reorder_level, p.name AS product_name, p.sku')
-            ->join('products p', 'p.id = inventory.product_id')
-            ->where('inventory.quantity <=', 'inventory.reorder_level', false)
-            ->whereIn('inventory.store_id', $storeIds)
-            ->orderBy('inventory.quantity', 'ASC')
-            // The dashboard is a quick snapshot tile, not a full report —
-            // capped so a catalog with many understocked items can't
-            // return an unbounded list here (see reports/low-stock for
-            // the paginated, full version).
-            ->limit(20);
-        $lowStock = $lowStockBuilder->get()->getResult();
-
-        $paymentBuilder = Database::connect()->table('payments p')
-            ->select('p.method, COUNT(*) AS payment_count, COALESCE(SUM(p.amount), 0) AS total_amount')
-            ->join('sales', 'sales.id = p.sale_id')
-            ->where('sales.status', 'completed')
-            ->where('sales.is_training', 0)
-            ->where('sales.sale_date >=', $rangeStart)
-            ->where('sales.sale_date <=', $rangeEnd)
-            ->where('sales.company_id', $companyId)
-            ->whereIn('sales.store_id', $storeIds);
-        $paymentBreakdown = $paymentBuilder->groupBy('p.method')
-            ->orderBy('total_amount', 'DESC')
-            ->get()->getResult();
-
-        $storeBuilder = model(SaleModel::class)->builder();
-        $storeBuilder->select(
-            'sales.store_id, s.name AS store_name, COUNT(*) AS transaction_count, COALESCE(SUM(sales.total),0) AS total_sales'
-        )
-            ->join('stores s', 's.id = sales.store_id', 'left')
-            ->where('sales.status', 'completed')
-            ->where('sales.is_training', 0)
-            ->where('sales.sale_date >=', $rangeStart)
-            ->where('sales.sale_date <=', $rangeEnd)
-            ->where('sales.company_id', $companyId)
-            ->whereIn('sales.store_id', $storeIds);
-        $salesByStore = $storeBuilder->groupBy('sales.store_id, s.name')
-            ->orderBy('total_sales', 'DESC')
-            ->get()->getResult();
-
-        return $this->ok([
-            'date' => $date,
-            'today_sales' => round($totalSales, 2),
-            'today_transactions' => $transactionCount,
-            'average_transaction' => $averageTransaction,
-            'top_products' => $topProducts,
-            'low_stock' => $lowStock,
-            'payment_breakdown' => $paymentBreakdown,
-            'sales_by_store' => $salesByStore,
-        ]);
-    }
 
     /** GET /api/v1/reports/sales-summary?store_id=&from=&to= */
     public function salesSummary()
     {
         $builder = $this->applyCompletedSalesFilters(model(SaleModel::class)->builder());
 
-        return $this->ok($builder->select(self::SALE_AGGREGATES)->get()->getFirstRow());
+        $row = $builder->select(self::SALE_AGGREGATES)->get()->getFirstRow();
+
+        // Refunds in the same period, so the summary can show sales after
+        // returns. Net sales itself is left as rung up, matching the Sales Book.
+        $returns = $this->returnsBuilder()->select('COUNT(*) AS n, COALESCE(SUM(r.total_refund), 0) AS total', false)->get()->getRow();
+        $row->return_count = (int) $returns->n;
+        $row->refund_total = number_format((float) $returns->total, 2, '.', '');
+
+        return $this->ok($row);
     }
 
     /** GET /api/v1/reports/daily-sales?store_id=&from=&to= */
@@ -452,7 +378,7 @@ class ReportsController extends BaseApiController
      * day itself is included — compared bare, "sale_date <= 2026-10-02"
      * stops at midnight and drops every sale made on the 2nd.
      */
-    private static function endOfDay(string $to): string
+    protected static function endOfDay(string $to): string
     {
         return preg_match('/^\d{4}-\d{2}-\d{2}$/', $to) ? "{$to} 23:59:59" : $to;
     }
@@ -471,15 +397,18 @@ class ReportsController extends BaseApiController
     {
         $request = $this->request;
 
-        $builder->whereIn('store_id', $this->scopedStoreIds() ?: [0]);
+        // Table-qualified: the adjustments/transfers lists join products and
+        // stores, which have their own created_at — unqualified, MySQL
+        // refused the date filter as ambiguous.
+        $builder->whereIn('inventory_transactions.store_id', $this->scopedStoreIds() ?: [0]);
         if ($from = $request->getGet('from')) {
-            $builder->where('created_at >=', $from);
+            $builder->where('inventory_transactions.created_at >=', $from);
         }
         if ($to = $request->getGet('to')) {
-            $builder->where('created_at <=', self::endOfDay($to));
+            $builder->where('inventory_transactions.created_at <=', self::endOfDay($to));
         }
         if ($types !== null) {
-            $builder->whereIn('type', $types);
+            $builder->whereIn('inventory_transactions.type', $types);
         }
 
         return $builder;

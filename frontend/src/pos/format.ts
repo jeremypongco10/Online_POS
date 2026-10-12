@@ -167,3 +167,41 @@ export function formatQuantity(quantity: number, unitAbbreviation: string | null
   }
   return `${qty} ${unitAbbreviation}`;
 }
+
+/** A receipt line's quantity as stored ("1.0000", "0.2500") → "1", "0.25" — no padding zeros on paper. */
+export function receiptQty(quantity: string | number): string {
+  const n = typeof quantity === 'number' ? quantity : parseFloat(quantity);
+  return Number.isFinite(n) ? String(Math.round(n * 10000) / 10000) : String(quantity);
+}
+
+/**
+ * A receipt's lines with repeats folded together: the same product scanned
+ * nine times prints once as "9 × 166.01". Lines only merge when everything
+ * that shows on paper matches — product, unit price, discount type and tax
+ * letter — so totals, discounts and the BIR V/E/Z/N column stay exact.
+ * First-scanned order is kept.
+ */
+export function combineReceiptItems<
+  T extends { name: string; sku: string; quantity: string; unit_price: string; discount: string; discount_type: string | null; tax_amount: string; line_total: string; tax_indicator: string },
+>(items: T[]): T[] {
+  const byKey = new Map<string, T>();
+  const order: string[] = [];
+  const add = (a: string, b: string, dp: number) => (parseFloat(a || '0') + parseFloat(b || '0')).toFixed(dp);
+  for (const item of items) {
+    const key = [item.sku, item.name, parseFloat(item.unit_price).toFixed(2), item.discount_type ?? '', item.tax_indicator].join('|');
+    const seen = byKey.get(key);
+    if (!seen) {
+      byKey.set(key, { ...item });
+      order.push(key);
+      continue;
+    }
+    byKey.set(key, {
+      ...seen,
+      quantity: add(seen.quantity, item.quantity, 4),
+      discount: add(seen.discount, item.discount, 2),
+      tax_amount: add(seen.tax_amount, item.tax_amount, 2),
+      line_total: add(seen.line_total, item.line_total, 2),
+    });
+  }
+  return order.map((k) => byKey.get(k)!);
+}

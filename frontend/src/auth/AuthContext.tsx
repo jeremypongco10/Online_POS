@@ -2,6 +2,8 @@ import { createContext, useContext, useState, useCallback, useEffect, type React
 import { api, setTokens, getAccessToken, setUnauthorizedHandler } from '../api/client';
 import type { AuthUser } from '../api/types';
 import { exitFullscreen } from '../fullscreen';
+import { setCompanyTimeZone } from '../regional';
+import { clearPosLock } from '../pos/useIdleLock';
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -18,6 +20,9 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
+  // Set during render, not in an effect: screens pick their default dates
+  // in their own first render, which happens before an effect here would run.
+  setCompanyTimeZone(user?.timezone);
   const [loading, setLoading] = useState(true);
   const [sessionExpired, setSessionExpired] = useState(false);
 
@@ -53,6 +58,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       { identifier, password }
     );
     setTokens(data.access_token, data.refresh_token);
+    // A fresh sign-in has just proved the password — start the POS unlocked.
+    clearPosLock();
     const me = await api.get<AuthUser>('/auth/me');
     setSessionExpired(false);
     setUser(me);
@@ -81,6 +88,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(() => {
     api.post('/auth/logout').catch(() => {});
     setTokens(null, null);
+    clearPosLock();
     setSessionExpired(false);
     setUser(null);
     // Unlike entering fullscreen (see fullscreen.ts), exiting needs no

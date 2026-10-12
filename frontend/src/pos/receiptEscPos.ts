@@ -1,6 +1,6 @@
 import type { PaymentMethodOption, Receipt } from '../api/types';
-import { EscPosBuilder } from './escpos';
-import { formatMoney, TAX_INDICATOR_LABELS } from './format';
+import { EscPosBuilder, RECEIPT_WIDTH } from './escpos';
+import { combineReceiptItems, formatMoney, receiptQty, TAX_INDICATOR_LABELS } from './format';
 import { currencySymbol, showsBirDetail, taxLabel } from '../regional';
 import { discountTypeLabel } from './discountTypes';
 import { METHOD_LABELS } from './PaymentPanel';
@@ -96,14 +96,22 @@ export function buildReceiptEscPos(
     p.divider();
   }
 
-  // Items — name (+ discount sub-line) on its own line, "qty x price" against the line total on the next, since a 4-column table doesn't fit 32 characters. showBir appends the V/E/Z/N flag after the item name, matching how ReceiptModal keeps it "hard against the amount it classifies" but here that's the only room there is for it.
-  for (const item of receipt.items) {
-    const flag = showBir ? ` [${item.tax_indicator}]` : '';
-    p.line(`${item.name}${flag}`);
+  // Items — one line each: name and amount (with the V/E/Z/N flag where a BIR receipt prints it), then "qty x price" only when more than one was bought, then any discount.
+  // Repeats folded together, same as the on-screen/printed receipt.
+  for (const item of combineReceiptItems(receipt.items)) {
+    // Name and amount on one line (the name shortened with ".." when it
+    // doesn't fit beside the amount), "qty x price" underneath only when
+    // more than one was bought.
+    const amount = `${formatMoney(parseFloat(item.line_total))}${showBir ? ` ${item.tax_indicator}` : ''}`;
+    const room = RECEIPT_WIDTH - amount.length - 1;
+    const name = item.name.length > room ? `${item.name.slice(0, Math.max(0, room - 2))}..` : item.name;
+    p.twoCol(name, amount);
+    if (parseFloat(item.quantity) !== 1) {
+      p.line(`  ${receiptQty(item.quantity)} x ${formatMoney(parseFloat(item.unit_price))}`);
+    }
     if (parseFloat(item.discount) > 0 && discountTypeLabel(item.discount_type)) {
       p.line(`  ${discountTypeLabel(item.discount_type)} -${formatMoney(parseFloat(item.discount))}`);
     }
-    p.twoCol(`  ${item.quantity} x ${formatMoney(parseFloat(item.unit_price))}`, formatMoney(parseFloat(item.line_total)));
   }
   p.divider();
 

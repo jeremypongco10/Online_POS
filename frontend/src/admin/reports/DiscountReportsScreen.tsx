@@ -5,7 +5,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { useSnackbar } from '../../Snackbar';
 import { formatMoney } from '../../pos/format';
 import { discountTypeLabel } from '../../pos/discountTypes';
-import { currencySymbol } from '../../regional';
+import { currencySymbol, isPhilippineRegime } from '../../regional';
 import { MetricCard } from '../SummaryCards';
 import { ReportTable } from './ReportTable';
 import { DateRangeBar, ExportButton, ReportHeader, ReportPicker, ShareBar, type ReportOption } from './ReportKit';
@@ -231,7 +231,12 @@ export function DiscountReportsScreen() {
 
   return (
     <div>
-      <ReportPicker groups={GROUPS} value={reportType} onChange={changeReport} />
+      <ReportPicker
+        // The SC / PWD register is a BIR requirement — Philippine companies only.
+        groups={GROUPS.map((g) => ({ ...g, options: g.options.filter((o) => o.value !== 'sc-pwd' || isPhilippineRegime(user?.tax_system)) }))}
+        value={reportType}
+        onChange={changeReport}
+      />
       <ReportHeader title={info.title} description={info.description} stores={stores} storeId={storeId} onStoreChange={setStoreId} />
 
       <Stack direction={{ xs: 'column', md: 'row' }} sx={{ justifyContent: 'space-between', alignItems: { md: 'flex-start' }, gap: 1.5 }}>

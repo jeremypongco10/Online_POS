@@ -61,6 +61,12 @@ class CompaniesController extends BaseCrudController
             }
         }
 
+        // A timezone PHP doesn't know would silently fall back to the
+        // default on every request — refuse it here instead.
+        if (array_key_exists('timezone', $payload) && ! \App\Libraries\CompanyClock::isValid($payload['timezone'])) {
+            return $this->validationFail(['timezone' => 'Pick a timezone from the list.']);
+        }
+
         return parent::update($id);
     }
 

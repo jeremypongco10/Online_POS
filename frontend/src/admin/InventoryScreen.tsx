@@ -47,6 +47,7 @@ import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
 import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined';
 import QrCodeScannerOutlinedIcon from '@mui/icons-material/QrCodeScannerOutlined';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import { storeLabel } from '../storeLabel';
 
 type InventoryTab = 'stock' | 'movements';
 const TABS: InventoryTab[] = ['stock', 'movements'];
@@ -162,6 +163,10 @@ function StockLevelsScreen() {
   const [drawerRow, setDrawerRow] = useState<InventoryStockRow | null>(null);
   const [adjust, setAdjust] = useState<{ open: boolean; product: InventoryStockRow | null }>({ open: false, product: null });
   const [transfer, setTransfer] = useState<{ open: boolean; product: InventoryStockRow | null }>({ open: false, product: null });
+  // Where stock can be sent: every active branch, not just the ones this
+  // user works at — a single-branch manager can still send to a sister branch.
+  const [destinations, setDestinations] = useState<Pick<Store, 'id' | 'name' | 'code'>[]>([]);
+  const canTransfer = hasPermission('inventory.transfer') && stores.length > 0 && destinations.length > 1;
   const [printAnchor, setPrintAnchor] = useState<HTMLElement | null>(null);
   const [printing, setPrinting] = useState(false);
 
@@ -179,6 +184,14 @@ function StockLevelsScreen() {
       // Private mode — the choice just won't be remembered.
     }
   }
+
+  useEffect(() => {
+    if (!hasPermission('inventory.transfer')) return;
+    api
+      .get<Pick<Store, 'id' | 'name' | 'code'>[]>('/inventory/transfer-destinations')
+      .then(setDestinations)
+      .catch(() => setDestinations([]));
+  }, [hasPermission]);
 
   useEffect(() => {
     api
@@ -354,7 +367,7 @@ function StockLevelsScreen() {
             value={storeId}
             onChange={(v) => v && setStoreId(v)}
             minWidth={220}
-            options={stores.map((s) => ({ value: String(s.id), label: s.name }))}
+            options={stores.map((s) => ({ value: String(s.id), label: storeLabel(s) }))}
           />
         )}
       </Stack>
@@ -420,7 +433,7 @@ function StockLevelsScreen() {
             <Button variant="outlined" startIcon={<PrintOutlinedIcon />} endIcon={<ExpandMoreIcon />} disabled={!storeId || printing} onClick={(e) => setPrintAnchor(e.currentTarget)}>
               {printing ? 'Preparing…' : 'Print / PDF'}
             </Button>
-            {hasPermission('inventory.transfer') && stores.length > 1 && (
+            {canTransfer && (
               <Button variant="outlined" startIcon={<SwapHorizIcon />} onClick={() => setTransfer({ open: true, product: null })}>
                 Transfer
               </Button>
@@ -498,7 +511,7 @@ function StockLevelsScreen() {
                 </IconButton>
               </Tooltip>
             )}
-            {hasPermission('inventory.transfer') && stores.length > 1 && (
+            {canTransfer && (
               <Tooltip title="Transfer">
                 <IconButton size="small" aria-label={`Transfer ${r.name}`} onClick={() => setTransfer({ open: true, product: r })}>
                   <SwapHorizIcon fontSize="small" />
@@ -516,6 +529,7 @@ function StockLevelsScreen() {
         onClose={() => setDrawerRow(null)}
         onAdjust={(r) => setAdjust({ open: true, product: r })}
         onTransfer={(r) => setTransfer({ open: true, product: r })}
+        canTransfer={canTransfer}
         onChanged={refreshAll}
       />
 
@@ -536,6 +550,7 @@ function StockLevelsScreen() {
       <TransferStockDialog
         open={transfer.open}
         stores={stores}
+        destinations={destinations}
         initialFromStoreId={storeId}
         initialProduct={transfer.product}
         onClose={() => setTransfer({ open: false, product: null })}

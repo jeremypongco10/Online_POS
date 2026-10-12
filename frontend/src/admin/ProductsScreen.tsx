@@ -55,6 +55,7 @@ import OpenInNewOutlinedIcon from '@mui/icons-material/OpenInNewOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import PriceChangeOutlinedIcon from '@mui/icons-material/PriceChangeOutlined';
 import QrCodeScannerOutlinedIcon from '@mui/icons-material/QrCodeScannerOutlined';
+import { storeLabel } from '../storeLabel';
 
 type View = 'all' | 'active' | 'inactive' | 'no_price' | 'out_of_stock' | 'no_photo';
 type Layout = 'table' | 'grid';
@@ -454,7 +455,7 @@ export function ProductsScreen() {
             value={storeId}
             onChange={(v) => v && setStoreId(v)}
             minWidth={220}
-            options={stores.map((s) => ({ value: String(s.id), label: s.name }))}
+            options={stores.map((s) => ({ value: String(s.id), label: storeLabel(s) }))}
           />
         )}
       </Stack>

@@ -3,7 +3,7 @@ import { api, ApiError } from '../api/client';
 import type { PaymentMethodOption, ReturnsSummary, SalesReturn, Store } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { useSnackbar } from '../Snackbar';
-import { currencySymbol, formatDateTime } from '../regional';
+import { currencySymbol, formatDateTime, companyToday, companyDaysAgo } from '../regional';
 import { formatMoney } from '../pos/format';
 import { useList } from './useList';
 import { DataTable, type Column } from './DataTable';
@@ -41,10 +41,7 @@ import PhoneAndroidOutlinedIcon from '@mui/icons-material/PhoneAndroidOutlined';
 import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
 import QrCodeScannerOutlinedIcon from '@mui/icons-material/QrCodeScannerOutlined';
 import PointOfSaleOutlinedIcon from '@mui/icons-material/PointOfSaleOutlined';
-
-function iso(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
+import { storeLabel } from '../storeLabel';
 
 const RANGES: { label: string; days: number | null }[] = [
   { label: 'Today', days: 0 },
@@ -82,8 +79,8 @@ export function ReturnsScreen() {
   const [methodFilter, setMethodFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [reasonFilter, setReasonFilter] = useState('');
-  const [dateFrom, setDateFrom] = useState(iso(new Date(Date.now() - 29 * 86_400_000)));
-  const [dateTo, setDateTo] = useState(iso(new Date()));
+  const [dateFrom, setDateFrom] = useState(companyDaysAgo(29));
+  const [dateTo, setDateTo] = useState(companyToday());
   const [summary, setSummary] = useState<ReturnsSummary | null>(null);
   const [selected, setSelected] = useState<SalesReturn | null>(null);
   const [exportAnchor, setExportAnchor] = useState<HTMLElement | null>(null);
@@ -127,15 +124,15 @@ export function ReturnsScreen() {
     code ? (methods.find((m) => m.code.toLowerCase() === code.toLowerCase())?.name ?? (code === 'cash' ? 'Cash' : code === 'exchange' ? 'Exchange credit' : code === 'charge' ? 'Charged to account' : code.toUpperCase())) : '—';
 
   const activeRange = RANGES.find((r) =>
-    r.days === null ? !dateFrom && !dateTo : dateTo === iso(new Date()) && dateFrom === iso(new Date(Date.now() - r.days * 86_400_000))
+    r.days === null ? !dateFrom && !dateTo : dateTo === companyToday() && dateFrom === companyDaysAgo(r.days)
   );
   function applyRange(days: number | null) {
     if (days === null) {
       setDateFrom('');
       setDateTo('');
     } else {
-      setDateFrom(iso(new Date(Date.now() - days * 86_400_000)));
-      setDateTo(iso(new Date()));
+      setDateFrom(companyDaysAgo(days));
+      setDateTo(companyToday());
     }
   }
 
@@ -302,7 +299,7 @@ export function ReturnsScreen() {
             value={storeFilter}
             onChange={setStoreFilter}
             minWidth={220}
-            options={[{ value: '', label: 'All branches' }, ...stores.map((s) => ({ value: String(s.id), label: s.name }))]}
+            options={[{ value: '', label: 'All branches' }, ...stores.map((s) => ({ value: String(s.id), label: storeLabel(s) }))]}
           />
         )}
       </Stack>

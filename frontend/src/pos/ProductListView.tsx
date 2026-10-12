@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { memo } from 'react';
 import { useLongPress } from './useLongPress';
 import Box from '@mui/material/Box';
 import List from '@mui/material/List';
@@ -7,10 +7,9 @@ import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import type { ProductWithStorePrice } from '../api/types';
-import { assetUrl } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { formatMoney, POS_ACCENT } from './format';
-import { colorForName, initialsForName } from './productColor';
+import { ProductImage } from './ProductImage';
 import { ProductRowSkeleton } from './ProductSkeletons';
 
 interface Props {
@@ -38,61 +37,9 @@ function trimStock(quantity: number): string {
   return String(Math.round(quantity * 10000) / 10000);
 }
 
-/**
- * The row's product image, or a coloured initials chip when there isn't
- * one — the same fallback ProductCard uses, so a product looks like the
- * same product whichever view the cashier is in. Its own component
- * because the broken-image fallback needs per-row state.
- */
+/** The row's photo, or the same default image the grid card uses — so a product looks the same in either view. */
 function ProductThumb({ product }: { product: ProductWithStorePrice }) {
-  const [imageFailed, setImageFailed] = useState(false);
-  const showImage = product.image_path && !imageFailed;
-
-  if (showImage) {
-    return (
-      <Box
-        sx={{
-          width: 38,
-          height: 38,
-          flexShrink: 0,
-          borderRadius: 1.5,
-          bgcolor: '#fff',
-          border: '1px solid',
-          borderColor: 'divider',
-          p: 0.25,
-        }}
-      >
-        <Box
-          component="img"
-          src={assetUrl(product.image_path as string)}
-          alt=""
-          onError={() => setImageFailed(true)}
-          sx={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
-        />
-      </Box>
-    );
-  }
-
-  return (
-    <Box
-      sx={{
-        width: 38,
-        height: 38,
-        flexShrink: 0,
-        borderRadius: 1.5,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        bgcolor: colorForName(product.name),
-        color: '#fff',
-        fontSize: 13,
-        fontWeight: 700,
-        letterSpacing: '0.02em',
-      }}
-    >
-      {initialsForName(product.name)}
-    </Box>
-  );
+  return <ProductImage name={product.name} imagePath={product.image_path} variant="thumb" muted={product.selling_price === null} />;
 }
 
 /**

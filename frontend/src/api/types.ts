@@ -19,10 +19,14 @@ export interface AuthUser {
   currency: string;
   /** 'vat' (Philippine VAT) or 'gst' — presentation only, see src/regional.ts. */
   tax_system: string;
+  /** The company's timezone (e.g. Asia/Manila) — what "today" means for date presets and the dashboard. */
+  timezone?: string;
   /** Minutes of no activity before the POS screen locks itself, 0 = never. A cashier can still always lock it by hand regardless — see pos/useIdleLock. */
   pos_lock_idle_minutes: number;
   /** Master switch for the whole Customer Loyalty feature (points + loyalty card) — off hides every points/card UI outright, not just the ability to earn new ones. See AuthController::attachCompanyProfile / AddLoyaltyEnabledToCompanies. */
   loyalty_enabled: boolean;
+  /** Whether daily end-of-day Z-readings are expected (BIR, Philippines) — drives the close-and-Z option and missing-Z warnings. Absent on an older login payload, treated as on. */
+  z_readings_enabled?: boolean;
 }
 
 /** A Back Office teammate who holds chat.access — the "start a new conversation" picker's contact list (both for a new direct message and for who can be added to a group). See ChatController::contacts(). */
@@ -195,6 +199,8 @@ export interface Company {
   /** Which tax regime this company's wording and receipts follow. Presentation only — the arithmetic is identical either way. See src/regional.ts. */
   tax_system: string;
   timezone: string;
+  /** Daily end-of-day Z-readings expected (BIR, Philippines); off for GST companies by default. */
+  z_readings_enabled?: string | number;
   is_active: string | number;
   /** Points earned per ₱100 of a sale's total, applied automatically at checkout when a customer is attached. 0 = disabled. */
   loyalty_points_per_100: string | number;
@@ -300,7 +306,32 @@ export interface CashMovement {
   amount: string;
   reason: string | null;
   user_id: number | null;
+  /** Who recorded it (joined in by the movements endpoint). */
+  user_name?: string | null;
   created_at: string;
+}
+
+/** A drawer session as the Back Office list shows it — names joined in; an open drawer's expected_balance is live. */
+export interface CashSessionRow extends CashSession {
+  register_name: string | null;
+  store_id: number | null;
+  store_name: string | null;
+  cashier_name: string | null;
+}
+
+/** The cards above the Cash Drawers list. Open counts are as of now; the rest follow the branch, terminal and date filters. */
+export interface CashSessionsSummary {
+  open_count: number;
+  open_float: number;
+  closed_count: number;
+  short_count: number;
+  short_total: number;
+  over_count: number;
+  over_total: number;
+  balanced_count: number;
+  net_difference: number;
+  counted_total: number;
+  company_name: string | null;
 }
 
 export interface CashSessionSummary {
@@ -871,6 +902,40 @@ export interface SalesAggregate {
   discount_total: string;
   tax_total: string;
   total: string;
+  /** Only on /reports/sales-summary: refunds made in the same period (not taken off `total`). */
+  return_count?: number;
+  refund_total?: string;
+}
+
+/** GET /reports/returns-summary */
+export interface ReturnsSummaryReport {
+  days: { date: string; return_count: string; units: string; refund_total: string; cash_total: string }[];
+  reasons: { reason: string; return_count: string; refund_total: string }[];
+  methods: { method: string; return_count: string; refund_total: string }[];
+}
+
+/** GET /reports/returns-by-cashier — `self_approved`: returns nobody else signed off on. */
+export interface ReturnsByCashierRow {
+  user_id: number;
+  cashier_name: string | null;
+  return_count: string;
+  units: string;
+  refund_total: string;
+  cash_total: string;
+  self_approved: string;
+  approvers: string | null;
+  sales_total: number;
+}
+
+/** GET /reports/returns-by-branch */
+export interface ReturnsByBranchRow {
+  store_id: number;
+  store_name: string | null;
+  store_code: string | null;
+  return_count: string;
+  units: string;
+  refund_total: string;
+  sales_total: number;
 }
 
 export interface DailySales extends SalesAggregate {
@@ -1099,17 +1164,42 @@ export interface InvoiceSeries {
   updated_at: string;
 }
 
+/** The day's headline numbers on the dashboard. Profit and net are null for callers without reports.view. */
+export interface DashboardFigures {
+  sales: number;
+  transactions: number;
+  average: number;
+  units: number;
+  customers: number;
+  profit: number | null;
+  /** Sales before VAT — what the margin is taken against. */
+  net: number | null;
+}
+
 export interface DashboardData {
   date: string;
+  is_today: boolean;
+  /** The current hour on the server clock that sale times are recorded in. */
+  now_hour: number;
+  /** "same time yesterday" for today, "the day before" for a past date. */
+  compare_label: string;
   today_sales: number;
   today_transactions: number;
   average_transaction: number;
+  figures: DashboardFigures;
+  previous: DashboardFigures;
+  hourly: Array<{ hour: string; sale_count: string; total: string }>;
+  /** The whole day before, hour by hour — the comparison line on the chart. */
+  hourly_previous: Array<{ hour: string; sale_count: string; total: string }>;
+  /** The 14 days ending on `date`; days with no sales are absent. */
+  trend: Array<{ date: string; sale_count: string; total: string }>;
   top_products: Array<{
-    product_id: number;
+    product_id: number | null;
     product_name: string | null;
     total_quantity: string;
     total_revenue: string;
   }>;
+  categories: Array<{ category_id: number | null; name: string; total: string }>;
   low_stock: Array<{
     id: number;
     product_id: number;
@@ -1118,14 +1208,36 @@ export interface DashboardData {
     reorder_level: string;
     product_name: string;
     sku: string;
+    store_name?: string;
   }>;
+  low_stock_count: number;
+  out_of_stock_count: number;
+  /** Cash is net of change given. */
   payment_breakdown: Array<{ method: string; payment_count: string; total_amount: string }>;
   sales_by_store: Array<{
     store_id: number;
     store_name: string | null;
+    store_code?: string | null;
     transaction_count: string;
     total_sales: string;
   }>;
+  recent_sales: Array<{
+    id: number;
+    invoice_number: string;
+    sale_date: string;
+    total: string;
+    customer_name: string | null;
+    store_name: string | null;
+    cashier_name: string | null;
+    /** Comma-separated payment method codes. */
+    methods: string | null;
+  }>;
+  refunds: { count: number; total: number };
+  open_drawers: number;
+  voids: number;
+  utang: { customers: number; total: number };
+  /** Terminals with sales from an earlier day that no Z-reading covers yet. */
+  missing_z?: number;
 }
 
 /**
@@ -1179,4 +1291,198 @@ export interface ZReading extends Omit<Reading, 'type' | 'register_name'> {
   register_name?: string | null;
   generated_by: number | null;
   created_at: string;
+}
+
+// ── Owner's reports (InsightReportsController) ──────────────────────────
+
+/** GET /reports/profit — one row per product, category or branch. Profit is sales before VAT minus cost. */
+export interface ProfitRow {
+  product_id?: number | null;
+  category_id?: number | null;
+  store_id?: number | null;
+  name: string;
+  sku?: string | null;
+  code?: string | null;
+  quantity: string;
+  revenue: string;
+  net_revenue: string;
+  cost: string;
+  profit: string;
+  /** Lines sold before costs were saved on each sale, costed at today's price. */
+  estimated_lines: string;
+  /** Lines with no cost at all, whose whole price shows as profit. */
+  no_cost_lines: string;
+}
+
+/** GET /reports/hourly-sales — weekday is MySQL's DAYOFWEEK: 1 = Sunday … 7 = Saturday. */
+export interface HourlySalesRow {
+  weekday: string;
+  hour: string;
+  sale_count: string;
+  total: string;
+}
+
+/** GET /reports/void-summary — per cashier. */
+export interface VoidSummaryRow {
+  user_id: number;
+  cashier_name: string | null;
+  sale_count: number;
+  sales_total: number;
+  item_voids: number;
+  item_void_amount: number;
+  cancels: number;
+  cancel_amount: number;
+  sale_voids: number;
+  sale_void_amount: number;
+  /** Voids a supervisor signed off on. */
+  approved: number;
+  reprints: number;
+  void_total: number;
+}
+
+/** GET /reports/void-log */
+export interface VoidLogRow {
+  id: number;
+  action: 'item-void' | 'cart-void' | 'void';
+  created_at: string;
+  cashier_name: string | null;
+  entity_label: string | null;
+  amount: string;
+  approved_by: string | null;
+  reason: string | null;
+  invoice_number: string | null;
+}
+
+/** GET /reports/stock-velocity — slow mode fills days_since; reorder mode fills per_day, days_cover and the suggestion. */
+export interface StockVelocityRow {
+  product_id: number;
+  store_id: number;
+  product_name: string;
+  sku: string | null;
+  store_name: string;
+  category_name: string | null;
+  quantity: string;
+  reorder_level: string;
+  cost_price: string;
+  cost_value: string;
+  last_sold: string | null;
+  sold_30: string;
+  days_since?: number | null;
+  per_day?: number;
+  days_cover?: number | null;
+  suggested_qty?: number;
+  suggested_cost?: number;
+}
+
+/** GET /reports/receivables — a customer who owes, with how old the debt is. */
+export interface ReceivableRow {
+  customer_id: number;
+  name: string;
+  customer_code: string | null;
+  mobile: string | null;
+  credit_limit: string;
+  balance: number;
+  current: number;
+  days_31_60: number;
+  days_61_90: number;
+  over_90: number;
+  last_payment: string | null;
+  last_charge: string | null;
+}
+
+/** GET /reports/returns-by-product */
+export interface ReturnsByProductRow {
+  product_id: number | null;
+  product_name: string;
+  sku: string | null;
+  return_count: string;
+  quantity: string;
+  refund_total: string;
+  reasons: string | null;
+  /** Units sold in the same period, for the return rate. */
+  sold: number | null;
+}
+
+/** GET /reports/purchases-by-supplier */
+export interface PurchasesBySupplierRow {
+  supplier_id: number;
+  supplier_name: string | null;
+  order_count: string;
+  received_count: string;
+  received_total: string;
+  open_count: string;
+  open_total: string;
+  avg_lead_days: string | null;
+  last_order: string | null;
+}
+
+/** GET /reports/cash-variance — drawer counts per cashier. */
+export interface CashVarianceRow {
+  user_id: number;
+  cashier_name: string | null;
+  shifts: string;
+  short_count: string;
+  short_total: string;
+  over_count: string;
+  over_total: string;
+  net: string;
+  worst_short: string;
+}
+
+/** GET /reports/loyalty-points */
+export interface LoyaltyPointsReport {
+  rows: {
+    customer_id: number;
+    name: string;
+    customer_code: string | null;
+    card_number: string | null;
+    points_now: string;
+    earned: string;
+    used: string;
+    last_activity: string | null;
+  }[];
+  /** Every point still on a card. */
+  outstanding: number;
+  points_per_100: number;
+}
+
+/** GET /reports/returns-voids-book — refunds, returns and voided sales in one dated list. */
+export interface ReturnsVoidsBookRow {
+  date: string;
+  kind: 'return' | 'void';
+  document: string;
+  invoice_number: string | null;
+  store_name: string | null;
+  cashier_name: string | null;
+  approved_by: string | null;
+  reason: string | null;
+  refund_method: string | null;
+  amount: string;
+}
+
+/** GET /readings/status — has this terminal had its Z? `unreported_*` are sales from earlier days no Z covers yet. */
+export interface ZStatus {
+  /** Whether this company uses daily Z-readings at all. */
+  enabled: boolean;
+  last_z: { id: number; z_counter: number; business_date: string; covers_to: string } | null;
+  unreported_count: number;
+  unreported_from: string | null;
+  unreported_to: string | null;
+  days: number;
+  open_session: { id: number; opened_at: string; cashier_name: string | null } | null;
+}
+
+/** GET /readings/missing — one terminal missing its Z-reading. */
+export interface MissingZ {
+  register_id: number;
+  register_name: string;
+  register_code: string;
+  store_name: string;
+  store_code: string;
+  unreported_count: number;
+  unreported_from: string;
+  unreported_to: string;
+  days: number;
+  drawer_open: boolean;
+  last_z_date: string | null;
 }

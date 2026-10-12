@@ -42,7 +42,7 @@ class PaymentModel extends Model
     protected $updatedField = 'updated_at';
 
     protected $allowedFields = [
-        'sale_id', 'method', 'amount', 'reference', 'paid_at',
+        'sale_id', 'method', 'amount', 'reference', 'reference_2', 'reference_3', 'reference_4', 'paid_at',
     ];
 
     protected $validationRules = [

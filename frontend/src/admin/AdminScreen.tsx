@@ -45,14 +45,14 @@ export function AdminScreen({ onBackToPos }: Props) {
    * and its own useRouteState reads window.location, the deeper path is
    * already the one in the bar and it opens on the right tab.
    */
-  const goToSectionTab = ({ section: next, tab }: { section: AdminSection; tab: string }) => {
+  const goToSectionTab = ({ section: next, tab }: { section: AdminSection; tab?: string }) => {
     setSection(next);
-    window.history.replaceState(null, '', `/admin/${next}/${tab}`);
+    if (tab) window.history.replaceState(null, '', `/admin/${next}/${tab}`);
   };
 
   return (
     <AdminLayout section={section} onSectionChange={setSection} onBackToPos={onBackToPos}>
-      {section === 'dashboard' && <DashboardBody onNavigate={setSection} onBackToPos={onBackToPos} />}
+      {section === 'dashboard' && <DashboardBody onNavigate={setSection} onNavigateTab={goToSectionTab} onBackToPos={onBackToPos} />}
       {section === 'products' && <CatalogScreen />}
       {section === 'inventory' && <InventoryScreen />}
       {section === 'purchasing' && <PurchasingScreen />}

@@ -1,10 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, ApiError } from '../../api/client';
-import type { Category, CurrentStockRow, DashboardData, InventoryValuation, StockAdjustmentRow, StockMovementRow, StockTransferRow, Store } from '../../api/types';
+import type {
+  Category,
+  CurrentStockRow,
+  DashboardData,
+  InventoryValuation,
+  PurchasesBySupplierRow,
+  StockAdjustmentRow,
+  StockMovementRow,
+  StockTransferRow,
+  StockVelocityRow,
+  Store,
+} from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { useSnackbar } from '../../Snackbar';
 import { formatMoney } from '../../pos/format';
-import { currencySymbol, formatDateTime } from '../../regional';
+import { currencySymbol, formatDate, formatDateTime } from '../../regional';
 import { MetricCard } from '../SummaryCards';
 import { InlineSelectFilter } from '../InlineSelectFilter';
 import { MOVEMENT_META, type MovementType } from '../inventoryUtils';
@@ -25,9 +36,13 @@ import SwapHorizOutlinedIcon from '@mui/icons-material/SwapHorizOutlined';
 import StorefrontOutlinedIcon from '@mui/icons-material/StorefrontOutlined';
 import RemoveShoppingCartOutlinedIcon from '@mui/icons-material/RemoveShoppingCartOutlined';
 import ScheduleOutlinedIcon from '@mui/icons-material/ScheduleOutlined';
+import AddShoppingCartOutlinedIcon from '@mui/icons-material/AddShoppingCartOutlined';
+import HourglassBottomOutlinedIcon from '@mui/icons-material/HourglassBottomOutlined';
+import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined';
+import PendingActionsOutlinedIcon from '@mui/icons-material/PendingActionsOutlined';
 
 type LowStockRow = DashboardData['low_stock'][number];
-type ReportType = 'valuation' | 'current-stock' | 'low-stock' | 'movement' | 'adjustments' | 'transfers';
+type ReportType = 'valuation' | 'current-stock' | 'low-stock' | 'reorder' | 'slow' | 'movement' | 'adjustments' | 'transfers' | 'purchases';
 
 const GROUPS: { label: string; options: ReportOption<ReportType>[] }[] = [
   {
@@ -39,12 +54,23 @@ const GROUPS: { label: string; options: ReportOption<ReportType>[] }[] = [
     ],
   },
   {
+    label: 'Plan',
+    options: [
+      { value: 'reorder', label: 'Reorder suggestions', icon: <AddShoppingCartOutlinedIcon /> },
+      { value: 'slow', label: 'Slow-moving stock', icon: <HourglassBottomOutlinedIcon /> },
+    ],
+  },
+  {
     label: 'Movement',
     options: [
       { value: 'movement', label: 'Movement summary', icon: <SyncAltOutlinedIcon /> },
       { value: 'adjustments', label: 'Adjustments', icon: <TuneOutlinedIcon /> },
       { value: 'transfers', label: 'Transfers', icon: <SwapHorizOutlinedIcon /> },
     ],
+  },
+  {
+    label: 'Purchasing',
+    options: [{ value: 'purchases', label: 'Purchases by supplier', icon: <LocalShippingOutlinedIcon /> }],
   },
 ];
 
@@ -55,9 +81,15 @@ const INFO: Record<ReportType, { title: string; description: string }> = {
   movement: { title: 'Movement summary', description: 'Stock in and out for the period, by kind of movement.' },
   adjustments: { title: 'Stock adjustments', description: 'Every manual correction: counts, damages, expiries and the reasons given.' },
   transfers: { title: 'Stock transfers', description: 'Stock moved between branches, in and out.' },
+  reorder: { title: 'Reorder suggestions', description: 'What will run out soon at the pace it sells, and how much to order to cover the next 30 days.' },
+  slow: { title: 'Slow-moving stock', description: "Stock on your shelves that hasn't sold in a while, and the money tied up in it." },
+  purchases: { title: 'Purchases by supplier', description: 'What you ordered from each supplier, what has arrived, and how long deliveries take.' },
 };
 
-const DATED: ReportType[] = ['movement', 'adjustments', 'transfers'];
+const SLOW_DAYS = ['30', '60', '90', '180'];
+const COVER_DAYS = ['7', '14', '30'];
+
+const DATED: ReportType[] = ['movement', 'adjustments', 'transfers', 'purchases'];
 const PAGED: ReportType[] = ['current-stock', 'adjustments', 'transfers'];
 const PAGE_SIZE = 50;
 
@@ -73,6 +105,8 @@ export function InventoryReportsScreen() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [storeId, setStoreId] = useState('');
   const [categoryId, setCategoryId] = useState('');
+  const [slowDays, setSlowDays] = useState('60');
+  const [coverDays, setCoverDays] = useState('14');
   const [range, setRange] = useState<DateRange>(defaultRange);
   const [reportType, setReportType] = useState<ReportType>('valuation');
   const [page, setPage] = useState(1);
@@ -97,8 +131,16 @@ export function InventoryReportsScreen() {
       if (range.from) q.set('from', range.from);
       if (range.to) q.set('to', range.to);
     }
+    if (reportType === 'slow') {
+      q.set('mode', 'slow');
+      q.set('days', slowDays);
+    }
+    if (reportType === 'reorder') {
+      q.set('mode', 'reorder');
+      q.set('days', coverDays);
+    }
     return q;
-  }, [storeId, categoryId, range, reportType]);
+  }, [storeId, categoryId, range, reportType, slowDays, coverDays]);
 
   const endpoint: Record<ReportType, string> = {
     valuation: '/reports/inventory-valuation',
@@ -107,6 +149,9 @@ export function InventoryReportsScreen() {
     movement: '/reports/stock-movement',
     adjustments: '/reports/stock-adjustments',
     transfers: '/reports/stock-transfers',
+    reorder: '/reports/stock-velocity',
+    slow: '/reports/stock-velocity',
+    purchases: '/reports/purchases-by-supplier',
   };
 
   /** Every page of a paged report (the server caps a page at 100), for exports and the low-stock list. */
@@ -235,6 +280,153 @@ export function InventoryReportsScreen() {
           empty: 'Nothing is below its reorder level.',
         };
       }
+      case 'reorder': {
+        const r = rows as StockVelocityRow[];
+        const cost = sumOf(r, (x) => x.suggested_cost);
+        const out = r.filter((x) => num(x.quantity) <= 0).length;
+        return {
+          columns: [
+            {
+              key: 'product_name',
+              label: 'Product',
+              render: (x: StockVelocityRow) => (
+                <Box>
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                    {x.product_name}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {[x.sku, storeId ? null : x.store_name].filter(Boolean).join(' · ')}
+                  </Typography>
+                </Box>
+              ),
+            },
+            { key: 'quantity', label: 'On hand', kind: 'number' },
+            { key: 'per_day', label: 'Sells / day', kind: 'number', value: (x: StockVelocityRow) => x.per_day ?? 0 },
+            {
+              key: 'days_cover',
+              label: 'Runs out in',
+              align: 'right',
+              value: (x: StockVelocityRow) => (x.days_cover === null || x.days_cover === undefined ? 'At reorder level' : `${x.days_cover} days`),
+              render: (x: StockVelocityRow) => (
+                <Typography component="span" sx={{ fontWeight: 800, color: num(x.quantity) <= 0 || (x.days_cover ?? 99) < 3 ? 'error.main' : 'warning.main' }}>
+                  {num(x.quantity) <= 0 ? 'Out now' : x.days_cover === null || x.days_cover === undefined ? 'At reorder level' : `${x.days_cover} days`}
+                </Typography>
+              ),
+            },
+            { key: 'suggested_qty', label: 'Order', kind: 'number', render: (x: StockVelocityRow) => <b>{qtyText(x.suggested_qty)}</b> },
+            { key: 'suggested_cost', label: 'At cost', kind: 'money' },
+          ] as ReportColumn<unknown>[],
+          exportExtra: [
+            { key: 'sku', label: 'SKU', value: (x: unknown) => (x as StockVelocityRow).sku ?? '' },
+            { key: 'store_name', label: 'Branch', value: (x: unknown) => (x as StockVelocityRow).store_name },
+          ] as ReportColumn<unknown>[],
+          totals: { suggested_cost: cost },
+          rowKey: (x: unknown) => `${(x as StockVelocityRow).product_id}-${(x as StockVelocityRow).store_id}`,
+          cards: [
+            { icon: <AddShoppingCartOutlinedIcon sx={{ fontSize: 18 }} />, label: 'To reorder', value: r.length.toLocaleString(), caption: `Run out within ${coverDays} days` },
+            { icon: <AccountBalanceWalletOutlinedIcon sx={{ fontSize: 18 }} />, label: 'Order cost', value: money(cost), caption: 'For 30 days of selling' },
+            { icon: <RemoveShoppingCartOutlinedIcon sx={{ fontSize: 18 }} />, label: 'Already out', value: out.toLocaleString(), caption: 'Nothing on hand' },
+          ],
+          empty: `Nothing runs out within ${coverDays} days at the current pace.`,
+        };
+      }
+      case 'slow': {
+        const r = rows as StockVelocityRow[];
+        const tied = sumOf(r, (x) => x.cost_value);
+        const never = r.filter((x) => !x.last_sold).length;
+        return {
+          columns: [
+            {
+              key: 'product_name',
+              label: 'Product',
+              render: (x: StockVelocityRow) => (
+                <Box>
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                    {x.product_name}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {[x.sku, x.category_name, storeId ? null : x.store_name].filter(Boolean).join(' · ')}
+                  </Typography>
+                </Box>
+              ),
+            },
+            { key: 'quantity', label: 'On hand', kind: 'number' },
+            {
+              key: 'last_sold',
+              label: 'Last sold',
+              value: (x: StockVelocityRow) => (x.last_sold ? formatDate(x.last_sold, currency) : 'Never'),
+              render: (x: StockVelocityRow) =>
+                x.last_sold ? (
+                  <Box>
+                    <Typography variant="body2">{formatDate(x.last_sold, currency)}</Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {x.days_since} days ago
+                    </Typography>
+                  </Box>
+                ) : (
+                  <Typography variant="body2" sx={{ fontWeight: 700, color: 'warning.main' }}>
+                    Never
+                  </Typography>
+                ),
+            },
+            { key: 'cost_value', label: 'Tied up (at cost)', kind: 'money', render: (x: StockVelocityRow) => <b>{formatMoney(num(x.cost_value))}</b> },
+          ] as ReportColumn<unknown>[],
+          exportExtra: [
+            { key: 'sku', label: 'SKU', value: (x: unknown) => (x as StockVelocityRow).sku ?? '' },
+            { key: 'store_name', label: 'Branch', value: (x: unknown) => (x as StockVelocityRow).store_name },
+          ] as ReportColumn<unknown>[],
+          totals: { quantity: sumOf(r, (x) => x.quantity), cost_value: tied },
+          rowKey: (x: unknown) => `${(x as StockVelocityRow).product_id}-${(x as StockVelocityRow).store_id}`,
+          cards: [
+            { icon: <AccountBalanceWalletOutlinedIcon sx={{ fontSize: 18 }} />, label: 'Money tied up', value: money(tied), caption: `Not sold in ${slowDays}+ days` },
+            { icon: <HourglassBottomOutlinedIcon sx={{ fontSize: 18 }} />, label: 'Slow items', value: r.length.toLocaleString(), caption: 'Still on the shelf' },
+            { icon: <RemoveShoppingCartOutlinedIcon sx={{ fontSize: 18 }} />, label: 'Never sold', value: never.toLocaleString(), caption: 'No sale on record' },
+          ],
+          empty: `Everything in stock has sold in the last ${slowDays} days.`,
+        };
+      }
+      case 'purchases': {
+        const r = rows as PurchasesBySupplierRow[];
+        const received = sumOf(r, (x) => x.received_total);
+        const open = sumOf(r, (x) => x.open_total);
+        const top = r[0];
+        return {
+          columns: [
+            { key: 'supplier_name', label: 'Supplier', value: (x: PurchasesBySupplierRow) => x.supplier_name ?? `#${x.supplier_id}`, render: (x: PurchasesBySupplierRow) => <b>{x.supplier_name ?? `#${x.supplier_id}`}</b> },
+            { key: 'order_count', label: 'Orders', kind: 'number' },
+            { key: 'received_total', label: 'Received', kind: 'money' },
+            {
+              key: 'open_total',
+              label: 'Still open',
+              kind: 'money',
+              render: (x: PurchasesBySupplierRow) =>
+                num(x.open_count) > 0 ? (
+                  <Typography component="span" sx={{ fontWeight: 700, color: 'warning.main' }}>
+                    {formatMoney(num(x.open_total))} ({num(x.open_count)})
+                  </Typography>
+                ) : (
+                  '—'
+                ),
+            },
+            {
+              key: 'avg_lead_days',
+              label: 'Delivery time',
+              align: 'right',
+              value: (x: PurchasesBySupplierRow) => (x.avg_lead_days === null ? '' : `${num(x.avg_lead_days).toFixed(1)} days`),
+            },
+            { key: 'last_order', label: 'Last order', value: (x: PurchasesBySupplierRow) => (x.last_order ? formatDate(x.last_order, currency) : '') },
+            { key: 'share', label: 'Share', screenOnly: true, render: (x: PurchasesBySupplierRow) => <ShareBar value={num(x.received_total)} total={received} /> },
+          ] as ReportColumn<unknown>[],
+          totals: { order_count: sumOf(r, (x) => x.order_count), received_total: received, open_total: open },
+          rowKey: (x: unknown, i: number) => `${(x as PurchasesBySupplierRow).supplier_id}-${i}`,
+          cards: [
+            { icon: <LocalShippingOutlinedIcon sx={{ fontSize: 18 }} />, label: 'Received', value: money(received), caption: `From ${r.length} supplier${r.length === 1 ? '' : 's'}` },
+            { icon: <PendingActionsOutlinedIcon sx={{ fontSize: 18 }} />, label: 'Still on order', value: money(open), caption: `${sumOf(r, (x) => x.open_count)} open order${sumOf(r, (x) => x.open_count) === 1 ? '' : 's'}` },
+            { icon: <StorefrontOutlinedIcon sx={{ fontSize: 18 }} />, label: 'Top supplier', value: top ? (top.supplier_name ?? '—') : '—', caption: top ? money(top.received_total) : ' ' },
+          ],
+          empty: 'No purchase orders in this period.',
+        };
+      }
       case 'movement': {
         const r = rows as StockMovementRow[];
         const inUnits = sumOf(r.filter((x) => num(x.net_quantity) > 0), (x) => x.net_quantity);
@@ -317,7 +509,7 @@ export function InventoryReportsScreen() {
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reportType, rows, movement, stores, storeId, currency]);
+  }, [reportType, rows, movement, stores, storeId, currency, slowDays, coverDays]);
 
   async function onExport(format: 'xlsx' | 'csv' | 'pdf') {
     try {
@@ -326,9 +518,14 @@ export function InventoryReportsScreen() {
         title: info.title,
         subtitle: storeName ?? 'All branches',
         range: DATED.includes(reportType) ? range : { from: '', to: '' },
-        filters: [categoryName && reportType === 'current-stock' ? `Category: ${categoryName}` : '', DATED.includes(reportType) ? '' : 'As of now'].filter(Boolean),
+        filters: [
+          categoryName && reportType === 'current-stock' ? `Category: ${categoryName}` : '',
+          reportType === 'slow' ? `Not sold in ${slowDays}+ days` : '',
+          reportType === 'reorder' ? `Runs out within ${coverDays} days · order covers 30 days` : '',
+          DATED.includes(reportType) ? '' : 'As of now',
+        ].filter(Boolean),
         stats: (view.cards ?? []).map((c) => ({ label: c.label, value: c.value })),
-        columns: view.columns,
+        columns: 'exportExtra' in view && view.exportExtra ? [view.columns[0], ...(view.exportExtra as ReportColumn<unknown>[]), ...view.columns.slice(1)] : view.columns,
         rows: all,
         totals: 'totals' in view ? (view.totals as Partial<Record<string, number>>) : undefined,
         printedBy: user?.name ?? null,
@@ -355,6 +552,12 @@ export function InventoryReportsScreen() {
               <ScheduleOutlinedIcon sx={{ fontSize: 17 }} />
               <Typography variant="body2">Stock as it stands right now.</Typography>
             </Stack>
+            {reportType === 'slow' && (
+              <InlineSelectFilter label="Not sold in" value={slowDays} onChange={setSlowDays} minWidth={150} options={SLOW_DAYS.map((d) => ({ value: d, label: `${d}+ days` }))} />
+            )}
+            {reportType === 'reorder' && (
+              <InlineSelectFilter label="Runs out within" value={coverDays} onChange={setCoverDays} minWidth={150} options={COVER_DAYS.map((d) => ({ value: d, label: `${d} days` }))} />
+            )}
             {reportType === 'current-stock' && (
               <InlineSelectFilter
                 label="Category"

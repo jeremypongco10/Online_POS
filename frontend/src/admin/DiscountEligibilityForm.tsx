@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { api, ApiError } from '../api/client';
 import { useSnackbar } from '../Snackbar';
 import { DISCOUNT_TYPES, type DiscountTypeCode } from '../pos/discountTypes';
+import { useAuth } from '../auth/AuthContext';
+import { isPhilippineRegime } from '../regional';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import FormControlLabel from '@mui/material/FormControlLabel';
@@ -41,6 +43,9 @@ export function DiscountEligibilityForm({
   onClose: () => void;
 }) {
   const notify = useSnackbar();
+  const { user } = useAuth();
+  // Senior Citizen / PWD / BNPC are Philippine law; a GST company never offers them.
+  const shownTypes = DISCOUNT_TYPES.filter((d) => d.category !== 'government' || isPhilippineRegime(user?.tax_system));
   const [rules, setRules] = useState<Record<DiscountTypeCode, boolean>>(
     () => Object.fromEntries(DISCOUNT_TYPES.map((d) => [d.code, false])) as Record<DiscountTypeCode, boolean>
   );
@@ -91,9 +96,9 @@ export function DiscountEligibilityForm({
         {description}
       </Typography>
 
-      {DISCOUNT_TYPES.map((d, i) => (
+      {shownTypes.map((d, i) => (
         <Stack key={d.code}>
-          {i === 3 && <Divider sx={{ my: 1 }} />}
+          {i > 0 && d.category !== shownTypes[i - 1].category && <Divider sx={{ my: 1 }} />}
           <FormControlLabel
             control={
               <Switch

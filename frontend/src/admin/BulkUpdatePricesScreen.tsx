@@ -26,6 +26,7 @@ import TableBody from '@mui/material/TableBody';
 import TableRow from '@mui/material/TableRow';
 import TableCell from '@mui/material/TableCell';
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
+import { storeLabel } from '../storeLabel';
 
 interface PriceEdit {
   cost_price: string;
@@ -244,7 +245,7 @@ export function BulkUpdatePricesScreen() {
           label="Store"
           value={storeId}
           onChange={handleStoreChange}
-          options={stores.map((s) => ({ value: String(s.id), label: s.name }))}
+          options={stores.map((s) => ({ value: String(s.id), label: storeLabel(s) }))}
           minWidth={220}
           disabled={applyToAllStores}
         />

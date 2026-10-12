@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Box from '@mui/material/Box';
+import useMediaQuery from '@mui/material/useMediaQuery';
+import { useTheme } from '@mui/material/styles';
+import { currencySymbol } from '../regional';
+import { MobileCartBar, MobileCartHeader } from './MobileCartBar';
 import { useAuth } from '../auth/AuthContext';
 import { useSnackbar } from '../Snackbar';
 import { api, ApiError } from '../api/client';
@@ -35,7 +39,7 @@ import { VoidItemDialog } from './VoidItemDialog';
 import { DiscountDialog, type DiscountResult } from './DiscountDialog';
 import { discountRequiresHolderId, discountTypeLabel, type DiscountDefaults, type DiscountTypeCode } from './discountTypes';
 import { computeDiscountAmounts, type ActiveDiscount } from './discountCalc';
-import { calculateCart, calculateLine, type CartLine } from './posTypes';
+import { calculateCart, calculateLine, cancelledCartDetail, type CartLine } from './posTypes';
 import { formatMoney, formatQuantity } from './format';
 import {
   clearDraftSale,
@@ -49,9 +53,11 @@ import {
 import { useKeyboardShortcuts } from './useKeyboardShortcuts';
 import { useIdleLock } from './useIdleLock';
 import { PosLockScreen } from './PosLockScreen';
+import { PrinterReconnectPrompt } from './PrinterReconnectPrompt';
 import { LogoutWithSaleDialog } from './LogoutWithSaleDialog';
 import { usePosZoom } from './usePosZoom';
 import { reconnectRememberedPrinter } from './bluetoothPrinter';
+import { getTerminalAssignment, setTerminalAssignment } from './terminalAssignment';
 import { ADMIN_NAV_PERMISSIONS } from '../admin/AdminLayout';
 import { HelpPanel } from '../help/HelpPanel';
 
@@ -65,7 +71,7 @@ export function PosScreen({ onOpenAdmin }: Props) {
   // Idle minutes rides the auth payload (see AuthController::attachCompanyProfile)
   // — 0 while `user` hasn't loaded yet is the same "off" default a fresh
   // company row has, not a real company setting taking effect early.
-  const idleLock = useIdleLock(user?.pos_lock_idle_minutes ?? 0);
+  const idleLock = useIdleLock(user?.pos_lock_idle_minutes ?? 0, user?.id ?? null);
 
   const [stores, setStores] = useState<Store[]>([]);
   const [registers, setRegisters] = useState<Register[]>([]);
@@ -221,6 +227,11 @@ export function PosScreen({ onOpenAdmin }: Props) {
    * for calculateCart, which already excludes voided lines on its own.
    */
   const activeLines = useMemo(() => lines.filter((l) => !l.voided), [lines]);
+  // Phones (below md) show the products OR the cart full-screen instead of
+  // squeezing both onto one screen; this is which one is showing.
+  const isPhone = useMediaQuery(useTheme().breakpoints.down('md'));
+  const [mobileView, setMobileView] = useState<'products' | 'cart'>('products');
+  const cartUnits = useMemo(() => activeLines.reduce((sum, l) => sum + l.quantity, 0), [activeLines]);
 
   /**
    * Whether a transaction is under way — which is NOT the same question
@@ -385,7 +396,11 @@ export function PosScreen({ onOpenAdmin }: Props) {
     if (!user) return;
     api.get<Store[]>(`/stores?company_id=${user.company_id}&is_active=1&per_page=50`).then((data) => {
       setStores(data);
-      if (data.length > 0) setStoreId(data[0].id);
+      // This computer's own branch (Settings → Terminal Setup), else the first.
+      const saved = getTerminalAssignment().storeId;
+      // Number(): the API returns ids as strings ("27"); kept as real numbers
+      // so every later === against a store_id compares like with like.
+      if (data.length > 0) setStoreId(data.some((s) => Number(s.id) === saved) ? saved : Number(data[0].id));
     });
     api.get<Unit[]>('/units?per_page=50').then(setUnits);
     api.get<TaxRate[]>(`/taxes?company_id=${user.company_id}&is_active=1&per_page=50`).then(setTaxRates);
@@ -415,7 +430,9 @@ export function PosScreen({ onOpenAdmin }: Props) {
     setRegisterId(null);
     api.get<Register[]>(`/registers?store_id=${storeId}&is_active=1&per_page=50`).then((data) => {
       setRegisters(data);
-      if (data.length > 0) setRegisterId(data[0].id);
+      // This computer's own terminal, when it belongs to this branch; else the first.
+      const saved = getTerminalAssignment().registerId;
+      if (data.length > 0) setRegisterId(data.some((r) => Number(r.id) === saved) ? saved : Number(data[0].id));
     });
   }, [storeId]);
 
@@ -634,6 +651,14 @@ export function PosScreen({ onOpenAdmin }: Props) {
       };
       setLines((prev) => [...prev, newLine]);
       setLastAddedKey(resultKey);
+      // Out of stock in the system doesn't stop a sale — the item is at the
+      // counter, the count is what's behind. Said once, so the cashier knows
+      // the count will go negative and get flagged for a recount.
+      const onHand = product.stock_quantity !== null ? parseFloat(product.stock_quantity) : null;
+      if (onHand !== null && onHand <= 0) {
+        notify(`${product.name} shows as out of stock — selling anyway. It'll be flagged for a stock recount.`, 'warning');
+        return;
+      }
       notify(delta !== step ? `Added ${formatQuantity(delta, unit?.abbreviation ?? null, unit?.decimal_places ?? 0)} × ${product.name}` : `Added ${product.name}`);
     },
     [units, taxRates, notify],
@@ -804,6 +829,7 @@ export function PosScreen({ onOpenAdmin }: Props) {
   }
 
   function resetSale() {
+    setMobileView('products');
     setLines([]);
     setCustomer(null);
     setCard(null);
@@ -837,6 +863,16 @@ export function PosScreen({ onOpenAdmin }: Props) {
       return;
     }
 
+    // Same when every line has already been voided: each void was logged
+    // (and approved, if required) when it happened, so the sale holds
+    // nothing left to give up — asking a supervisor to cancel "0 items,
+    // ₱0.00" left the cashier stuck with a cart they couldn't clear.
+    if (activeLines.length === 0) {
+      resetSale();
+      notify('Sale cleared — every item had already been voided');
+      return;
+    }
+
     // Always through the dialog, whether or not a supervisor is needed:
     // it also collects the reason, and a cancellation with no recorded
     // reason is close to worthless when someone reviews the trail. The
@@ -845,7 +881,12 @@ export function PosScreen({ onOpenAdmin }: Props) {
     // already excludes voided lines) — the confirmation should describe
     // what's actually being given up, not count rows that were already
     // taken back off the sale.
-    setVoidSubject({ kind: 'cart', itemCount: activeLines.length, amount: totals.total });
+    setVoidSubject({
+      kind: 'cart',
+      itemCount: activeLines.length,
+      amount: totals.total,
+      detail: cancelledCartDetail(lines, registerId, customer?.id ?? null),
+    });
   }
 
   /**
@@ -1152,8 +1193,14 @@ export function PosScreen({ onOpenAdmin }: Props) {
               registers={registers}
               storeId={storeId}
               registerId={registerId}
-              onStoreChange={setStoreId}
-              onRegisterChange={setRegisterId}
+              onStoreChange={(id) => {
+                setStoreId(id);
+                setTerminalAssignment({ storeId: id, registerId: null });
+              }}
+              onRegisterChange={(id) => {
+                setRegisterId(id);
+                setTerminalAssignment({ storeId, registerId: id });
+              }}
               heldSales={heldSales}
               onResumeHeld={handleResume}
               onDiscardHeld={handleDiscardHeld}
@@ -1206,10 +1253,11 @@ export function PosScreen({ onOpenAdmin }: Props) {
             // left almost no visible room for the product grid once the
             // search bar, category pills, and Actions row all took their
             // fixed share of just half the screen.
-            flex: { xs: '3 1 0', md: '1 1 0' },
+            // Full height on a phone (one view at a time — see mobileView).
+            flex: '1 1 0',
             minWidth: 0,
             minHeight: 0,
-            display: 'flex',
+            display: isPhone && mobileView === 'cart' ? 'none' : 'flex',
             flexDirection: 'column',
           }}
         >
@@ -1264,13 +1312,24 @@ export function PosScreen({ onOpenAdmin }: Props) {
               controlsPortalTarget={controlsSlot}
             />
           </Box>
+          {isPhone && (
+            <MobileCartBar
+              units={cartUnits}
+              total={totals.total}
+              symbol={currencySymbol(user.currency)}
+              pulseKey={lastAddedKey}
+              onOpen={() => setMobileView('cart')}
+            />
+          )}
         </Box>
 
         <Box
           sx={{
-            flex: { xs: '2 1 0', md: '0 1 clamp(380px, 32vw, 500px)' },
+            flex: { xs: '1 1 0', md: '0 1 clamp(380px, 32vw, 500px)' },
             minWidth: { xs: 0, md: 360 },
             minHeight: 0,
+            display: isPhone && mobileView === 'products' ? 'none' : { xs: 'flex', md: 'block' },
+            flexDirection: 'column',
             // Its own margin, sourced locally for the same reason the
             // product column's is: the row between them carries no padding
             // (that was zeroed so this panel could dock flush once), so
@@ -1287,6 +1346,11 @@ export function PosScreen({ onOpenAdmin }: Props) {
             // fully visible regardless of viewport height.
           }}
         >
+          {isPhone && <MobileCartHeader units={cartUnits} onBack={() => setMobileView('products')} />}
+          {/* Takes what's left under the phone's back strip — the panel fills
+              its box exactly (height: 100%), so without this it ran off the
+              bottom by the strip's height and hid Pay. */}
+          <Box sx={{ flex: 1, minHeight: 0, height: { md: '100%' } }}>
           <ReceiptPanel
             customer={customer}
             bagger={bagger}
@@ -1313,6 +1377,7 @@ export function PosScreen({ onOpenAdmin }: Props) {
             saleStarted={saleStarted}
             onHold={handleHold}
           />
+          </Box>
         </Box>
       </Box>
 
@@ -1335,6 +1400,7 @@ export function PosScreen({ onOpenAdmin }: Props) {
           product grid/cart underneath them — see blockingDialogOpen's own
           note. Nothing above this point unmounts while locked; the cover
           is the only thing that changes. */}
+      <PrinterReconnectPrompt />
       {idleLock.locked && <PosLockScreen userName={user.name} onUnlocked={idleLock.unlock} onLogout={requestLogout} />}
 
       <LogoutWithSaleDialog

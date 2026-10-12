@@ -10,7 +10,7 @@ import { InlineSelectFilter } from './InlineSelectFilter';
 import { MovementTypeBadge } from './InventoryBadges';
 import { printMovementsReport } from './printInventory';
 import { fmtDelta, fmtQty, MOVEMENT_META, MOVEMENT_TYPES, n, type MovementType } from './inventoryUtils';
-import { formatDateTime } from '../regional';
+import { formatDateTime, companyToday, companyDaysAgo } from '../regional';
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
@@ -21,12 +21,9 @@ import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import SouthWestIcon from '@mui/icons-material/SouthWest';
 import NorthEastIcon from '@mui/icons-material/NorthEast';
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
+import { storeLabel } from '../storeLabel';
 
 type MovementMeta = { units_in?: string; units_out?: string; company_name?: string | null };
-
-function iso(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
 
 const RANGES: { label: string; days: number | null }[] = [
   { label: 'Today', days: 0 },
@@ -44,8 +41,8 @@ export function InventoryMovementsScreen() {
   const [stores, setStores] = useState<Store[]>([]);
   const [storeFilter, setStoreFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState<MovementType | ''>('');
-  const [dateFrom, setDateFrom] = useState(iso(new Date(Date.now() - 29 * 86_400_000)));
-  const [dateTo, setDateTo] = useState(iso(new Date()));
+  const [dateFrom, setDateFrom] = useState(companyDaysAgo(29));
+  const [dateTo, setDateTo] = useState(companyToday());
   const [printing, setPrinting] = useState(false);
 
   const { data, meta, loading, error, page, setPage, perPage, setPerPage, sort, setSort, q, setQ, reload } = useList<InventoryMovement>('/inventory/movements', {
@@ -66,12 +63,12 @@ export function InventoryMovementsScreen() {
       setDateTo('');
       return;
     }
-    setDateFrom(iso(new Date(Date.now() - days * 86_400_000)));
-    setDateTo(iso(new Date()));
+    setDateFrom(companyDaysAgo(days));
+    setDateTo(companyToday());
   }
 
   const activeRange = RANGES.find(
-    (r) => (r.days === null && !dateFrom && !dateTo) || (r.days !== null && dateTo === iso(new Date()) && dateFrom === iso(new Date(Date.now() - r.days * 86_400_000)))
+    (r) => (r.days === null && !dateFrom && !dateTo) || (r.days !== null && dateTo === companyToday() && dateFrom === companyDaysAgo(r.days))
   );
 
   async function print() {
@@ -214,7 +211,7 @@ export function InventoryMovementsScreen() {
                 compactOnMobile
                 value={storeFilter}
                 onChange={setStoreFilter}
-                options={[{ value: '', label: 'All branches' }, ...stores.map((s) => ({ value: String(s.id), label: s.name }))]}
+                options={[{ value: '', label: 'All branches' }, ...stores.map((s) => ({ value: String(s.id), label: storeLabel(s) }))]}
               />
             )}
             <InlineSelectFilter

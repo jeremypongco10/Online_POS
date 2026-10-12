@@ -30,6 +30,8 @@ interface BluetoothRemoteGATTServer {
 }
 
 interface BluetoothDevice extends EventTarget {
+  /** Stable per site for a granted device — what lets a till remember which printer is its own. */
+  readonly id: string;
   readonly name?: string;
   readonly gatt?: BluetoothRemoteGATTServer;
 }

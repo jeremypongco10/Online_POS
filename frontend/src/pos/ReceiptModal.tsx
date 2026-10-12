@@ -1,4 +1,8 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
+import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
+
+const MONO = { fontFamily: 'ui-monospace, Consolas, monospace' } as const;
 import Dialog from '@mui/material/Dialog';
 import DialogContent from '@mui/material/DialogContent';
 import DialogActions from '@mui/material/DialogActions';
@@ -6,23 +10,18 @@ import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import Divider from '@mui/material/Divider';
-import Table from '@mui/material/Table';
-import TableHead from '@mui/material/TableHead';
-import TableBody from '@mui/material/TableBody';
-import TableRow from '@mui/material/TableRow';
-import TableCell from '@mui/material/TableCell';
 import Button from '@mui/material/Button';
 import PrintIcon from '@mui/icons-material/Print';
 import { api, ApiError, assetUrl } from '../api/client';
 import type { PaymentMethodOption, Receipt } from '../api/types';
-import { formatMoney, posRaisedButtonSx, TAX_INDICATOR_LABELS } from './format';
+import { combineReceiptItems, formatMoney, posRaisedButtonSx, receiptQty, TAX_INDICATOR_LABELS } from './format';
 import { currencySymbol, showsBirDetail, taxLabel } from '../regional';
 import { useAuth } from '../auth/AuthContext';
 import { discountTypeLabel } from './discountTypes';
 import { PopTransition } from '../PopTransition';
 import { METHOD_LABELS } from './PaymentPanel';
 import { KeyHint } from './KeyHint';
-import { isBluetoothPrinterReady, printReceiptViaBluetooth } from './bluetoothPrinter';
+import { ensureBluetoothPrinter, printReceiptViaBluetooth } from './bluetoothPrinter';
 import { useSnackbar } from '../Snackbar';
 
 /**
@@ -69,6 +68,11 @@ export function ReceiptModal({
   const symbol = currencySymbol(user?.currency);
   const methodLabel = (code: string) => methods.find((m) => m.code === code)?.name ?? METHOD_LABELS[code] ?? code;
   const notify = useSnackbar();
+  // Fresh out of checkout, open on the change summary; a reprint lookup goes straight to the receipt.
+  const [showReceipt, setShowReceipt] = useState(!autoPrint);
+  const change = parseFloat(receipt.change_due) || 0;
+  // Units sold (2 × butter + 1 flour = 3), the count a bagger checks the bag against.
+  const itemCount = receipt.items.reduce((sum, item) => sum + (parseFloat(item.quantity) || 0), 0);
 
   /**
    * Records that this receipt went to paper, so the NEXT time it's
@@ -87,14 +91,17 @@ export function ReceiptModal({
   function print() {
     api.post(`/sales/${receipt.sale_id}/mark-printed`, {}).catch(() => {});
 
-    if (isBluetoothPrinterReady()) {
+    // A Bluetooth printer that dropped (switched off, out of range) gets a
+    // few seconds to come back before falling back to the browser's print.
+    void ensureBluetoothPrinter().then((ready) => {
+      if (!ready) {
+        window.print();
+        return;
+      }
       printReceiptViaBluetooth(receipt, methods, user?.tax_system, user?.currency).catch((err) => {
         notify(err instanceof ApiError || err instanceof Error ? err.message : 'Failed to print to the Bluetooth printer', 'error');
       });
-      return;
-    }
-
-    window.print();
+    });
   }
 
   // Fired from the Dialog's own onEntered below, NOT a mount-time effect:
@@ -126,14 +133,25 @@ export function ReceiptModal({
    */
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key !== 'F7') return;
-      e.preventDefault();
-      print();
+      if (e.key === 'F7') {
+        e.preventDefault();
+        print();
+        return;
+      }
+      // Enter on the "Sale complete" screen = next customer — wherever focus
+      // happens to be (the dialog's focus trap doesn't reliably land on the
+      // button). Ignored on a held-down key so the Enter that confirmed the
+      // payment can't skip straight past the change.
+      if (e.key === 'Enter' && !showReceipt && !e.repeat) {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
     }
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [receipt.sale_id]);
+  }, [receipt.sale_id, showReceipt]);
 
   return (
     <Dialog
@@ -144,8 +162,73 @@ export function ReceiptModal({
       slots={{ transition: PopTransition }}
       slotProps={{ transition: { onEntered: firePendingAutoPrint } }}
     >
+      {/* Straight out of checkout: what the cashier needs this second is the
+          change to hand back, so that comes first, big. The receipt below
+          still renders (and prints) — it's just not on screen until asked for. */}
+      {!showReceipt && (
+        <DialogContent sx={{ pt: 4, pb: 1, px: 3, textAlign: 'center', '@media print': { display: 'none' } }}>
+          <CheckCircleRoundedIcon sx={{ fontSize: 52, color: 'success.main' }} />
+          <Typography sx={{ fontSize: 22, fontWeight: 800, mt: 0.5 }}>Sale complete</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ ...MONO }}>
+            {receipt.invoice_number}
+          </Typography>
+
+          <Box
+            sx={{
+              mt: 3,
+              mb: 2.5,
+              py: 2.5,
+              borderRadius: '18px',
+              border: '2px solid',
+              borderColor: change > 0 ? 'success.main' : 'divider',
+              bgcolor: change > 0 ? 'color-mix(in srgb, var(--mui-palette-success-main) 12%, transparent)' : 'action.hover',
+            }}
+          >
+            <Typography sx={{ fontSize: 14, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', color: change > 0 ? 'success.main' : 'text.secondary' }}>
+              {change > 0 ? 'Change to give' : 'No change'}
+            </Typography>
+            <Typography sx={{ fontSize: 56, lineHeight: 1.1, fontWeight: 800, letterSpacing: '-0.02em', color: change > 0 ? 'success.main' : 'text.primary', fontVariantNumeric: 'tabular-nums' }}>
+              <Box component="span" sx={{ fontSize: 32, fontWeight: 700, mr: 0.5, opacity: 0.8 }}>
+                {symbol}
+              </Box>
+              {formatMoney(change)}
+            </Typography>
+          </Box>
+
+          <Stack spacing={0.75} sx={{ textAlign: 'left', px: 1 }}>
+            {[
+              ['Items', receiptQty(itemCount), false],
+              ['Total', formatMoney(parseFloat(receipt.total)), true],
+              ...receipt.payments.map((p) => [`Paid · ${methodLabel(p.method)}`, formatMoney(parseFloat(p.amount)), true] as const),
+            ].map(([k, v, isMoney], i) => (
+              <Stack key={i} direction="row" sx={{ justifyContent: 'space-between' }}>
+                <Typography color="text.secondary">{k}</Typography>
+                <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                  {isMoney && symbol}
+                  {v}
+                </Typography>
+              </Stack>
+            ))}
+          </Stack>
+        </DialogContent>
+      )}
+
       {/* `receipt-card` retained only as the hook for pos.css's @media print rules */}
-      <DialogContent className="receipt-card" sx={{ fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 12.5 }}>
+      <DialogContent
+        className="receipt-card"
+        sx={{
+          fontFamily: 'ui-monospace, Consolas, monospace',
+          fontSize: 12.5,
+          '@media screen': showReceipt ? {} : { display: 'none' },
+          // Every "Label …… value" row: the label keeps its width, and a
+          // value too long for the line (a long customer name or business
+          // style) wraps onto the next line, right-aligned, instead of
+          // crowding into the label.
+          '& .MuiStack-root:has(> span + span)': { columnGap: '10px', alignItems: 'baseline' },
+          '& .MuiStack-root > span:first-of-type:not(:last-of-type)': { flexShrink: 0 },
+          '& .MuiStack-root > span + span': { textAlign: 'right', minWidth: 0, overflowWrap: 'anywhere' },
+        }}
+      >
         {/* Both banners sit above everything, because both change what
             the piece of paper IS. A training receipt is not an invoice at
             all, and a reissue must be distinguishable from the original
@@ -276,51 +359,51 @@ export function ReceiptModal({
           </Stack>
         )}
 
-        <Table
-          size="small"
-          sx={{
-            mb: 1.5,
-            '& th, & td': { fontSize: 12.5, fontFamily: 'inherit', padding: '3px 0', border: 'none' },
-            '& th:not(:first-of-type), & td:not(:first-of-type)': { textAlign: 'right' },
-          }}
-        >
-          <TableHead>
-            <TableRow>
-              <TableCell sx={{ fontWeight: 600 }}>Item</TableCell>
-              <TableCell sx={{ fontWeight: 600 }}>Qty</TableCell>
-              <TableCell sx={{ fontWeight: 600 }}>Price</TableCell>
-              <TableCell sx={{ fontWeight: 600 }}>Total</TableCell>
-              {/* The BIR tax flag, last: on a printed receipt it sits
-                  hard against the amount it classifies. Header left blank
-                  — "V/E/Z/N" as a column title reads as noise, and the
-                  legend under the table explains the letters properly.
-                  Dropped entirely under GST, along with its cells and the
-                  legend, since the classification itself is Philippine. */}
-              {showBir && <TableCell sx={{ fontWeight: 600, width: 16 }} />}
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {receipt.items.map((item, i) => (
-              <TableRow key={i}>
-                <TableCell>
+        {/* Items, the till-receipt way: the name on its own line (it can be
+            long), then quantity × price on the left and the line total on
+            the right. Fits a 58mm roll as well as an 80mm one or A4 —
+            separate Qty/Price/Total columns ran together on narrow paper. */}
+        <Box sx={{ mb: 1.5 }}>
+          <Stack direction="row" sx={{ justifyContent: 'space-between', fontWeight: 700, pb: 0.5, mb: 0.5, borderBottom: '1px dashed', borderColor: 'divider' }}>
+            <span>Item</span>
+            <span>Amount</span>
+          </Stack>
+          {combineReceiptItems(receipt.items).map((item, i) => (
+            <Box key={i} sx={{ py: 0.3, breakInside: 'avoid' }}>
+              {/* Name and amount on one line; a name too long for the
+                  paper is shortened (full name on hover) rather than
+                  pushing the amount down a line. */}
+              <Stack direction="row" sx={{ alignItems: 'baseline', gap: 1 }}>
+                <Box component="span" title={item.name} sx={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {item.name}
-                  {/* Which of the nine discount types this line's price
-                      already reflects — printed right under the name so
-                      it's clear at a glance without a separate column. */}
-                  {parseFloat(item.discount) > 0 && discountTypeLabel(item.discount_type) && (
-                    <Box component="span" sx={{ display: 'block', fontSize: 10.5, color: 'text.secondary' }}>
-                      {discountTypeLabel(item.discount_type)} -{formatMoney(parseFloat(item.discount))}
+                </Box>
+                <Box component="span" sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
+                  {formatMoney(parseFloat(item.line_total))}
+                  {/* The BIR tax flag, hard against the amount it classifies.
+                      Dropped under GST, with the legend, since the
+                      classification itself is Philippine. */}
+                  {showBir && (
+                    <Box component="span" sx={{ display: 'inline-block', width: '1.4em', textAlign: 'right', fontWeight: 700 }}>
+                      {item.tax_indicator}
                     </Box>
                   )}
-                </TableCell>
-                <TableCell>{item.quantity}</TableCell>
-                <TableCell>{formatMoney(parseFloat(item.unit_price))}</TableCell>
-                <TableCell>{formatMoney(parseFloat(item.line_total))}</TableCell>
-                {showBir && <TableCell sx={{ fontWeight: 700 }}>{item.tax_indicator}</TableCell>}
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+                </Box>
+              </Stack>
+              {/* Quantity × price only when there's more than one of it. */}
+              {parseFloat(item.quantity) !== 1 && (
+                <Box sx={{ pl: 1.5, whiteSpace: 'nowrap', color: 'text.secondary' }}>
+                  {receiptQty(item.quantity)} × {formatMoney(parseFloat(item.unit_price))}
+                </Box>
+              )}
+              {/* Which discount type this line's price already reflects. */}
+              {parseFloat(item.discount) > 0 && discountTypeLabel(item.discount_type) && (
+                <Box sx={{ pl: 1.5, fontSize: 10.5, color: 'text.secondary' }}>
+                  {discountTypeLabel(item.discount_type)} -{formatMoney(parseFloat(item.discount))}
+                </Box>
+              )}
+            </Box>
+          ))}
+        </Box>
 
         {/* Only the classifications actually present on this sale — a
             fixed four-letter legend under a receipt whose every line is
@@ -415,18 +498,43 @@ export function ReceiptModal({
         )}
       </DialogContent>
 
-      <DialogActions className="modal-actions" sx={{ px: 3, pb: 2.5 }}>
-        <Button onClick={onClose}>Close</Button>
-        <Button
-          variant="contained"
-          startIcon={<PrintIcon />}
-          onClick={print}
-          sx={(theme) => posRaisedButtonSx(theme.palette.primary.main)}
-        >
-          Print
-          <KeyHint label="F7" onAccent />
-        </Button>
-      </DialogActions>
+      {showReceipt ? (
+        <DialogActions className="modal-actions" sx={{ px: 3, pb: 2.5 }}>
+          <Button onClick={onClose}>Close</Button>
+          <Button
+            variant="contained"
+            startIcon={<PrintIcon />}
+            onClick={print}
+            sx={(theme) => posRaisedButtonSx(theme.palette.primary.main)}
+          >
+            Print
+            <KeyHint label="F7" onAccent />
+          </Button>
+        </DialogActions>
+      ) : (
+        <DialogActions className="modal-actions" sx={{ px: 3, pb: 3, pt: 1.5, flexDirection: 'column', gap: 1, '& > :not(style) ~ :not(style)': { ml: 0 } }}>
+          {/* Enter = next customer: the button has focus when this opens. */}
+          <Button
+            autoFocus
+            fullWidth
+            variant="contained"
+            onClick={onClose}
+            sx={(theme) => ({ height: 56, borderRadius: '14px', fontSize: 18, fontWeight: 800, ...posRaisedButtonSx(theme.palette.primary.main) })}
+          >
+            New sale
+            <KeyHint label="Enter" onAccent />
+          </Button>
+          <Stack direction="row" spacing={1} sx={{ width: '100%' }}>
+            <Button fullWidth variant="outlined" startIcon={<ReceiptLongOutlinedIcon />} onClick={() => setShowReceipt(true)} sx={{ height: 46, borderRadius: '12px', fontWeight: 700 }}>
+              View receipt
+            </Button>
+            <Button fullWidth variant="outlined" startIcon={<PrintIcon />} onClick={print} sx={{ height: 46, borderRadius: '12px', fontWeight: 700 }}>
+              Print again
+              <KeyHint label="F7" />
+            </Button>
+          </Stack>
+        </DialogActions>
+      )}
     </Dialog>
   );
 }

@@ -130,6 +130,30 @@ export function taxSystemForCurrency(code: string | null | undefined): TaxSystem
   return CURRENCY_TAX_SYSTEM[code.toUpperCase()] ?? 'vat';
 }
 
+/**
+ * What else follows from the country a currency belongs to — mirrors the
+ * backend's CountryDefaults. Offered when a company switches currency.
+ *  - timezone: when the business day starts and ends
+ *  - zReadings: whether daily Z-readings are expected (BIR, Philippines)
+ */
+const COUNTRY_DEFAULTS: Record<string, { timezone: string; timezoneLabel: string; zReadings: boolean }> = {
+  PHP: { timezone: 'Asia/Manila', timezoneLabel: 'Manila (UTC+08:00)', zReadings: true },
+  PGK: { timezone: 'Pacific/Port_Moresby', timezoneLabel: 'Port Moresby (UTC+10:00)', zReadings: false },
+};
+
+export function countryDefaults(code: string | null | undefined) {
+  return COUNTRY_DEFAULTS[(code ?? '').toUpperCase()] ?? COUNTRY_DEFAULTS.PHP;
+}
+
+/**
+ * Whether the Philippine-only parts of the app apply: Senior Citizen /
+ * PWD / BNPC discounts, the BIR reports and Help answers. Same test as the
+ * receipt's BIR detail — the tax system the company is on.
+ */
+export function isPhilippineRegime(value: string | null | undefined): boolean {
+  return showsBirDetail(value);
+}
+
 /** "VAT" or "GST" — the word every tax label on screen and on a receipt is built from. */
 export function taxLabel(value: string | null | undefined): string {
   return TAX_SYSTEMS[taxSystemOf(value)].label;
@@ -167,6 +191,12 @@ export function localeForCurrency(code: string | null | undefined): string {
  */
 function toDate(value: Date | string): Date | null {
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  // A bare date ("2026-10-10", a report's day) is a calendar day, not an
+  // instant. JavaScript reads that form as midnight UTC, which on a PC
+  // west of UTC (US time) is the evening BEFORE — so "Oct 10" displayed as
+  // "Oct 9". Built as a local date instead, it shows the day it names.
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (day) return new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3]));
   const parsed = new Date(value.includes('T') ? value : value.replace(' ', 'T'));
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
@@ -197,4 +227,55 @@ export function formatTime(
   const date = toDate(value);
   if (!date) return String(value);
   return date.toLocaleTimeString(localeForCurrency(currency), options);
+}
+
+// ── The company's clock ──────────────────────────────────────────────────
+//
+// "Today" for every date preset (Today, Last 7 days, This month…) and the
+// dashboard is the company's day, not the computer's. They differ whenever
+// the browser runs in another timezone — a sale at 3am in Manila is still
+// "yesterday" on a PC set to US time, and a report built on the PC's clock
+// silently left it out. Set once from the signed-in user (AuthContext).
+
+let companyTimeZone = 'Asia/Manila';
+
+export function setCompanyTimeZone(zone: string | null | undefined): void {
+  if (!zone) return;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: zone });
+    companyTimeZone = zone;
+  } catch {
+    // Unknown zone — keep the last good one.
+  }
+}
+
+/** Today's year, month (1–12) and day on the company's clock. */
+export function companyDateParts(): { year: number; month: number; day: number } {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: companyTimeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value);
+  return { year: get('year'), month: get('month'), day: get('day') };
+}
+
+const ymd = (y: number, m: number, d: number) => {
+  // Built in UTC so stepping across days never trips over daylight saving.
+  const date = new Date(Date.UTC(y, m - 1, d));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
+};
+
+/** "2026-10-07" — today on the company's clock. */
+export function companyToday(): string {
+  const { year, month, day } = companyDateParts();
+  return ymd(year, month, day);
+}
+
+/** The company's date `n` days before today (n = 1 is yesterday). */
+export function companyDaysAgo(n: number): string {
+  const { year, month, day } = companyDateParts();
+  return ymd(year, month, day - n);
+}
+
+/** A date on the company's calendar relative to today's month: monthOffset 0 = this month, -1 = last month; day 0 = the last day of the month before. */
+export function companyMonthDate(monthOffset: number, day: number): string {
+  const { year, month } = companyDateParts();
+  return ymd(year, month + monthOffset, day);
 }

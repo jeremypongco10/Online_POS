@@ -18,6 +18,7 @@ import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlineOutlined';
 import type { CartTotals, CartLine } from './posTypes';
 import type { Bagger, Customer, PaymentMethodOption } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
+import { currencySymbol } from '../regional';
 import { formatMoney, POS_ACCENT, POS_ACTION_TINTS, posRaisedButtonSx, THIN_SCROLLBAR_SX } from './format';
 import { Cart } from './Cart';
 import { TotalsPanel } from './TotalsPanel';
@@ -280,17 +281,39 @@ export function ReceiptPanel({
                         · {customer.points.toLocaleString('en-PH')} pts
                       </Typography>
                     )}
-                    {/* Utang owed — one tap to take a payment toward it. */}
+                    {/* What they owe on their account, as a balance — and,
+                        separately, the action to take a payment toward it. */}
                     {chargeAccount && chargeAccount.balance > 0 && (
-                      <Typography
-                        component="button"
-                        type="button"
-                        variant="caption"
-                        onClick={onCollectPayment}
-                        sx={{ flexShrink: 0, ml: 0.75, border: 0, p: 0, bgcolor: 'transparent', cursor: 'pointer', fontWeight: 700, color: 'warning.main', textDecoration: 'underline', textUnderlineOffset: 2 }}
-                      >
-                        owes {formatMoney(chargeAccount.balance)} · receive
-                      </Typography>
+                      <>
+                        <Tooltip title={`Owes ${currencySymbol(user?.currency)}${formatMoney(chargeAccount.balance)} on their account`}>
+                          <Box
+                            component="span"
+                            sx={{
+                              flexShrink: 0,
+                              ml: 0.75,
+                              px: 0.75,
+                              py: 0.1,
+                              borderRadius: 999,
+                              fontSize: 11.5,
+                              fontWeight: 700,
+                              whiteSpace: 'nowrap',
+                              color: 'warning.main',
+                              bgcolor: (t) => `color-mix(in srgb, ${t.palette.warning.main} 14%, transparent)`,
+                              fontVariantNumeric: 'tabular-nums',
+                            }}
+                          >
+                            Balance {currencySymbol(user?.currency)}
+                            {formatMoney(chargeAccount.balance)}
+                          </Box>
+                        </Tooltip>
+                        <Button
+                          size="small"
+                          onClick={onCollectPayment}
+                          sx={{ flexShrink: 0, ml: 0.5, minWidth: 0, px: 0.75, py: 0, fontSize: 11.5, fontWeight: 700, textTransform: 'none', lineHeight: 1.6 }}
+                        >
+                          Receive payment
+                        </Button>
+                      </>
                     )}
                   </>
                 }

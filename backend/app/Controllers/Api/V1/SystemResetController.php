@@ -3,7 +3,7 @@
 namespace App\Controllers\Api\V1;
 
 use App\Controllers\BaseApiController;
-use App\Models\PaymentModel;
+use App\Libraries\ConfigurationResetService;
 use App\Models\StoreModel;
 use CodeIgniter\HTTP\ResponseInterface;
 use Config\Database;
@@ -57,13 +57,7 @@ class SystemResetController extends BaseApiController
         }
 
         $db = Database::connect();
-        // Read before the transaction touches it — needed after the commit
-        // to unlink the file itself (see the logo_path clear below).
-        $oldLogoPath = $db->table('companies')->select('logo_path')->where('id', $companyId)->get()->getFirstRow()->logo_path ?? null;
         $storeIds = model(StoreModel::class)->where('company_id', $companyId)->findColumn('id') ?: [];
-        $registerIds = $storeIds === []
-            ? []
-            : (array_column($db->table('registers')->select('id')->whereIn('store_id', $storeIds)->get()->getResultArray(), 'id') ?: []);
 
         $blockers = $this->blockers($db, $companyId, $storeIds);
         if ($blockers !== []) {
@@ -75,115 +69,16 @@ class SystemResetController extends BaseApiController
         }
 
         $db->transStart();
-
-        // Detach before deleting the rates, or the CASCADE takes the
-        // products with them — see this class's own note.
-        $db->table('products')->where('company_id', $companyId)->update(['tax_rate_id' => null]);
-
-        // Back Office chat — direct messages and groups. A single delete:
-        // chat_messages.conversation_id and chat_conversation_participants.
-        // conversation_id are both ON DELETE CASCADE (see
-        // CreateChatConversations/RestructureChatMessagesForConversations),
-        // so removing the conversations themselves takes their messages
-        // and membership rows with them without needing three separate
-        // deletes in the right order.
-        $db->table('chat_conversations')->where('company_id', $companyId)->delete();
-
-        if ($registerIds !== []) {
-            $sessionIds = array_column(
-                $db->table('cash_sessions')->select('id')->whereIn('register_id', $registerIds)->get()->getResultArray(),
-                'id'
-            );
-            if ($sessionIds !== []) {
-                $db->table('cash_movements')->whereIn('cash_session_id', $sessionIds)->delete();
-            }
-            $db->table('cash_sessions')->whereIn('register_id', $registerIds)->delete();
-            $db->table('transaction_counters')->whereIn('register_id', $registerIds)->delete();
-        }
-
-        if ($storeIds !== []) {
-            $db->table('z_readings')->whereIn('store_id', $storeIds)->delete();
-            $db->table('invoice_series')->whereIn('store_id', $storeIds)->delete();
-            $db->table('invoice_sequences')->whereIn('store_id', $storeIds)->delete();
-            $db->table('inventory_transactions')->whereIn('store_id', $storeIds)->delete();
-            $db->table('inventory')->whereIn('store_id', $storeIds)->delete();
-            $db->table('store_product_prices')->whereIn('store_id', $storeIds)->delete();
-            $db->table('user_stores')->whereIn('store_id', $storeIds)->delete();
-            $db->table('registers')->whereIn('store_id', $storeIds)->delete();
-            $db->table('stores')->whereIn('id', $storeIds)->delete();
-        }
-
-        // is_system rows are the protected standard rate for each regime
-        // (12% VAT / 10% GST) and are never touched by a reset — see
-        // AddIsSystemToTaxRates. Without this, a reset used to leave the
-        // company with zero tax rates at all, not just a clean slate.
-        $db->table('tax_rates')->where('company_id', $companyId)->where('is_system', 0)->delete();
-        $db->table('payment_methods')->where('company_id', $companyId)->delete();
-
-        // Cash is the one method the rest of the system assumes exists
-        // (PaymentPanel defaults to it before any method list loads), so
-        // a reset leaves it behind rather than a company with no way to
-        // take money at all.
-        $db->table('payment_methods')->insert([
-            'company_id' => $companyId,
-            'name' => 'Cash',
-            'code' => PaymentModel::METHOD_CASH,
-            'is_active' => 1,
-            'created_at' => date('Y-m-d H:i:s'),
-            'updated_at' => date('Y-m-d H:i:s'),
-        ]);
-
-        // Every company-level setting back to its column default. The
-        // trade name stays — it is the tenant's identity, not a setting,
-        // and blanking it would leave the account nameless.
-        $db->table('companies')->where('id', $companyId)->update([
-            'legal_name' => null,
-            // Added after this reset was first written, which is exactly
-            // how it ended up missing here for a while — a business's
-            // logo is as much "configuration a new install starts
-            // without" as its legal name or address are.
-            'logo_path' => null,
-            'tax_id' => null,
-            'is_vat_registered' => 0,
-            'vat_registration_number' => null,
-            'is_bir_registered' => 1,
-            'address' => null,
-            'phone' => null,
-            'email' => null,
-            'currency' => 'PHP',
-            'tax_system' => 'vat',
-            'loyalty_points_per_100' => 0,
-            'loyalty_enabled' => 1,
-            'pos_lock_idle_minutes' => 0,
-            'require_item_void_approval' => 0,
-            'require_cancel_approval' => 1,
-            'require_manual_discount_approval' => 1,
-            'default_regular_discount_percent' => null,
-            'default_promo_discount_percent' => null,
-            'default_employee_discount_percent' => null,
-            'default_member_discount_percent' => null,
-            'default_wholesale_discount_percent' => null,
-            'transaction_no_reset_rule' => 'per_session',
-            'transaction_no_prefix' => null,
-            'transaction_no_length' => 0,
-            'updated_at' => date('Y-m-d H:i:s'),
-        ]);
-
+        $oldLogoPath = (new ConfigurationResetService())->reset($companyId);
         $db->transComplete();
 
         if ($db->transStatus() === false) {
             return $this->apiFail('The reset could not be completed and nothing was changed.', 500);
         }
 
-        // Only after the commit succeeds — same ordering CompaniesController::
-        // deleteLogo() uses, so a failed reset never leaves the DB pointing
-        // at nothing while the file underneath it is still gone.
-        if ($oldLogoPath) {
-            $oldFull = FCPATH . $oldLogoPath;
-            if (is_file($oldFull)) {
-                unlink($oldFull);
-            }
-        }
+        // Only after the commit succeeds, so a failed reset never leaves the
+        // database pointing at a logo file that's already gone.
+        ConfigurationResetService::removeLogoFile($oldLogoPath);
 
         Services::auditLogger()->log('reset', 'System Configuration', $companyId, 'Configuration reset to a new-setup state', []);
 

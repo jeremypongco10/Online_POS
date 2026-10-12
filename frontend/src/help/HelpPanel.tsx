@@ -39,6 +39,7 @@ import PeopleAltOutlinedIcon from '@mui/icons-material/PeopleAltOutlined';
 import AssignmentReturnOutlinedIcon from '@mui/icons-material/AssignmentReturnOutlined';
 import AssessmentOutlinedIcon from '@mui/icons-material/AssessmentOutlined';
 import { useAuth } from '../auth/AuthContext';
+import { isPhilippineRegime } from '../regional';
 import {
   FAQ_CATEGORIES,
   FAQ_CATEGORY_INFO,
@@ -327,8 +328,15 @@ export function HelpPanel({ iconColor = '#fff', context }: { iconColor?: string;
   const q = query.trim().toLowerCase();
   const firstName = user?.name?.trim().split(/\s+/)[0];
 
-  // Only answers about screens this user can actually open.
-  const entries = useMemo(() => FAQ_ENTRIES.filter((e) => canSeeFaq(e, hasPermission)), [hasPermission]);
+  // Only answers about screens this user can actually open — and only the
+  // ones that apply where the company trades (no BIR answers under GST, no
+  // end-of-day Z answers when daily Z-readings are off).
+  const philippines = isPhilippineRegime(user?.tax_system);
+  const zReadings = user?.z_readings_enabled !== false;
+  const entries = useMemo(
+    () => FAQ_ENTRIES.filter((e) => canSeeFaq(e, hasPermission, { philippines, zReadings })),
+    [hasPermission, philippines, zReadings]
+  );
   const categories = useMemo(() => FAQ_CATEGORIES.filter((c) => entries.some((e) => e.category === c)), [entries]);
 
   const filtered = useMemo(

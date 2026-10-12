@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Libraries\CountryDefaults;
 use CodeIgniter\Model;
 
 class CompanyModel extends Model
@@ -16,7 +17,7 @@ class CompanyModel extends Model
 
     protected $allowedFields = [
         'trade_name', 'legal_name', 'logo_path', 'tax_id', 'is_vat_registered', 'vat_registration_number',
-        'email', 'phone', 'address', 'currency', 'tax_system', 'timezone', 'is_active', 'loyalty_points_per_100',
+        'email', 'phone', 'address', 'currency', 'tax_system', 'timezone', 'z_readings_enabled', 'is_active', 'loyalty_points_per_100',
         'require_item_void_approval', 'require_cancel_approval', 'require_return_approval', 'require_charge_approval', 'require_manual_discount_approval',
         'default_regular_discount_percent', 'default_promo_discount_percent', 'default_employee_discount_percent',
         'default_member_discount_percent', 'default_wholesale_discount_percent', 'pos_lock_idle_minutes',
@@ -40,6 +41,7 @@ class CompanyModel extends Model
         // VARCHAR rather than an ENUM.
         'tax_system' => ['label' => 'Tax system', 'rules' => 'permit_empty|in_list[vat,gst]'],
         'timezone' => ['label' => 'Timezone', 'rules' => 'permit_empty|max_length[64]'],
+        'z_readings_enabled' => ['label' => 'Daily Z-readings', 'rules' => 'permit_empty|in_list[0,1]'],
         'is_active' => ['label' => 'Active status', 'rules' => 'permit_empty|in_list[0,1]'],
         // "Points earned per ₱100 of a sale's total" — 0 (the default) means
         // loyalty points aren't awarded automatically at all.
@@ -58,7 +60,7 @@ class CompanyModel extends Model
         // split them.
         'require_item_void_approval' => ['label' => 'Require supervisor approval to void an item', 'rules' => 'permit_empty|in_list[0,1]'],
         'require_cancel_approval' => ['label' => 'Require supervisor approval to cancel a sale', 'rules' => 'permit_empty|in_list[0,1]'],
-        'require_charge_approval' => ['label' => 'Require supervisor approval for a charge (utang) sale', 'rules' => 'permit_empty|in_list[0,1]'],
+        'require_charge_approval' => ['label' => 'Require supervisor approval for a sale charged to account', 'rules' => 'permit_empty|in_list[0,1]'],
         'require_return_approval' => ['label' => 'Require supervisor approval for a return or replacement', 'rules' => 'permit_empty|in_list[0,1]'],
         // Manual Discount specifically — see AddRequireManualDiscountApprovalToCompanies.
         'require_manual_discount_approval' => ['label' => 'Require supervisor approval for a manual discount', 'rules' => 'permit_empty|in_list[0,1]'],
@@ -82,4 +84,25 @@ class CompanyModel extends Model
         // AddBirRegisteredToCompanies.
         'is_bir_registered' => ['label' => 'BIR registered', 'rules' => 'permit_empty|in_list[0,1]'],
     ];
+
+    protected $beforeInsert = ['applyCountryDefaults'];
+
+    /**
+     * A new company takes its timezone and daily Z-reading default from
+     * its currency's country (see CountryDefaults) unless they were given
+     * — a PNG company starts on Port Moresby time with Z-readings off,
+     * rather than inheriting the Philippine defaults.
+     */
+    protected function applyCountryDefaults(array $data): array
+    {
+        $defaults = CountryDefaults::forCurrency($data['data']['currency'] ?? null);
+        if (empty($data['data']['timezone'])) {
+            $data['data']['timezone'] = $defaults['timezone'];
+        }
+        if (! array_key_exists('z_readings_enabled', $data['data'])) {
+            $data['data']['z_readings_enabled'] = $defaults['z_readings'] ? 1 : 0;
+        }
+
+        return $data;
+    }
 }

@@ -25,6 +25,8 @@ interface Props<T> {
   totals?: Partial<Record<string, ReactNode | number>>;
   /** Shown under the table (paging, notes). */
   footer?: ReactNode;
+  /** Makes each row clickable (e.g. to open a sale's details). */
+  onRowClick?: (row: T) => void;
 }
 
 const alignOf = <T,>(c: ReportColumn<T>) => c.align ?? (c.kind === 'money' || c.kind === 'number' ? 'right' : 'left');
@@ -34,7 +36,7 @@ const alignOf = <T,>(c: ReportColumn<T>) => c.align ?? (c.kind === 'money' || c.
  * every list page (see DataTable) — no sorting or paging of its own, since
  * the report endpoints return the whole result for the period.
  */
-export function ReportTable<T>({ columns, rows, rowKey, loading, emptyLabel = 'No data for this period.', totals, footer }: Props<T>) {
+export function ReportTable<T>({ columns, rows, rowKey, loading, emptyLabel = 'No data for this period.', totals, footer, onRowClick }: Props<T>) {
   const headSx = {
     bgcolor: 'color-mix(in srgb, var(--mui-palette-primary-main) 8%, var(--mui-palette-background-paper))',
     '& th': { fontWeight: 700, fontSize: 13, whiteSpace: 'nowrap', borderBottom: '1px solid', borderColor: 'divider' },
@@ -84,7 +86,12 @@ export function ReportTable<T>({ columns, rows, rowKey, loading, emptyLabel = 'N
               </TableRow>
             ) : (
               rows.map((row, i) => (
-                <TableRow key={rowKey(row, i)} hover sx={totals ? undefined : { '&:last-of-type td': { borderBottom: 0 } }}>
+                <TableRow
+                  key={rowKey(row, i)}
+                  hover
+                  onClick={onRowClick ? () => onRowClick(row) : undefined}
+                  sx={{ ...(totals ? {} : { '&:last-of-type td': { borderBottom: 0 } }), ...(onRowClick ? { cursor: 'pointer' } : {}) }}
+                >
                   {columns.map((col) => (
                     <TableCell
                       key={col.key}

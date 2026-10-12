@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, ApiError } from '../api/client';
-import type { Reading, Register, Store, ZReading } from '../api/types';
+import type { MissingZ, Reading, Register, Store, ZReading } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { useConfirm } from '../ConfirmDialog';
 import { useSnackbar } from '../Snackbar';
@@ -9,9 +9,9 @@ import { DataTable, type Column } from './DataTable';
 import { ListToolbar } from './ListToolbar';
 import { InlineSelectFilter } from './InlineSelectFilter';
 import { Modal } from './Modal';
+import { ReadingBody } from './ReadingBody';
 import { SearchableSelect } from './SearchableSelect';
 import { formatMoney } from '../pos/format';
-import { formatDateTime } from '../regional';
 import Stack from '@mui/material/Stack';
 import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
@@ -20,7 +20,6 @@ import IconButton from '@mui/material/IconButton';
 import Tooltip from '@mui/material/Tooltip';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
-import Divider from '@mui/material/Divider';
 import CircularProgress from '@mui/material/CircularProgress';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
@@ -59,6 +58,17 @@ export function ReadingsTab() {
     });
   }, [user]);
 
+  // Terminals with sales from an earlier day that no Z covers yet.
+  const [missing, setMissing] = useState<MissingZ[]>([]);
+  const loadMissing = () =>
+    api
+      .get<MissingZ[]>('/readings/missing')
+      .then(setMissing)
+      .catch(() => setMissing([]));
+  useEffect(() => {
+    void loadMissing();
+  }, []);
+
   const { data, meta, loading, error, page, setPage, perPage, setPerPage, reload } = useList<ZReading>('/readings/z', {
     register_id: registerId || undefined,
   });
@@ -91,6 +101,7 @@ export function ReadingsTab() {
       const z = await api.post<ZReading>('/readings/z', { register_id: Number(registerId) });
       setReading({ ...z, type: 'Z' } as unknown as Reading);
       reload();
+      void loadMissing();
       notify(`Z-reading #${z.z_counter} issued`);
     } catch (err) {
       notify(err instanceof ApiError ? err.message : 'Failed to issue the Z-reading', 'error');
@@ -129,6 +140,36 @@ export function ReadingsTab() {
 
   return (
     <Stack spacing={2.5}>
+      {missing.length > 0 && (
+        <Alert severity="warning">
+          <Typography variant="body2" sx={{ fontWeight: 700, mb: 0.5 }}>
+            {missing.length === 1 ? 'A terminal is missing its Z-reading' : `${missing.length} terminals are missing their Z-reading`}
+          </Typography>
+          <Stack spacing={0.5}>
+            {missing.map((m) => (
+              <Stack key={m.register_id} direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }} useFlexGap>
+                <Typography variant="body2">
+                  <b>
+                    {m.register_name} ({m.register_code}) · {m.store_name}
+                  </b>{' '}
+                  — {m.unreported_count} sale{m.unreported_count === 1 ? '' : 's'} from{' '}
+                  {m.days > 1 ? `${m.unreported_from.slice(0, 10)} to ${m.unreported_to.slice(0, 10)}` : m.unreported_to.slice(0, 10)} not yet covered
+                  {m.drawer_open ? ' · drawer still open' : ''}
+                </Typography>
+                {canGenerate && (
+                  <Button size="small" variant="outlined" color="warning" onClick={() => setRegisterId(String(m.register_id))}>
+                    Select
+                  </Button>
+                )}
+              </Stack>
+            ))}
+          </Stack>
+          <Typography variant="caption" sx={{ display: 'block', mt: 0.75 }}>
+            BIR expects one Z-reading per terminal per business day. Close the terminal's drawer, then issue its Z below.
+          </Typography>
+        </Alert>
+      )}
+
       <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 2 }}>
         <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', mb: 0.5 }}>
           <ReceiptLongOutlinedIcon color="primary" />
@@ -141,15 +182,16 @@ export function ReadingsTab() {
           is kept permanently, and moves that terminal's Z counter on by one.
         </Typography>
 
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ alignItems: { sm: 'center' } }}>
+        {/* Bottom-aligned at the field's 40px height: the label sits above the box, so centring would line the buttons up with label + box. */}
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ alignItems: { sm: 'flex-end' } }}>
           <Box sx={{ minWidth: 280 }}>
             <SearchableSelect label="Terminal" value={registerId} onChange={setRegisterId} options={registerOptions} fullWidth />
           </Box>
-          <Button variant="outlined" onClick={takeX} disabled={!registerId || loadingX}>
+          <Button variant="outlined" onClick={takeX} disabled={!registerId || loadingX} sx={{ height: 40, px: 2.5 }}>
             {loadingX ? 'Reading…' : 'X-Reading'}
           </Button>
           {canGenerate && (
-            <Button variant="contained" onClick={takeZ} disabled={!registerId || generating}>
+            <Button variant="contained" onClick={takeZ} disabled={!registerId || generating} sx={{ height: 40, px: 2.5 }}>
               {generating ? 'Issuing…' : 'Z-Reading'}
             </Button>
           )}
@@ -234,64 +276,6 @@ function ReadingSlip({ reading, onClose }: { reading: Reading; onClose: () => vo
       )}
       <ReadingBody reading={reading} />
     </Paper>
-  );
-}
-
-function Line({ label, value, bold }: { label: string; value: string; bold?: boolean }) {
-  return (
-    <Stack direction="row" sx={{ justifyContent: 'space-between', py: 0.3, fontWeight: bold ? 700 : 400 }}>
-      <span>{label}</span>
-      <span>{value}</span>
-    </Stack>
-  );
-}
-
-/** The reading itself, laid out the way it prints. */
-function ReadingBody({ reading }: { reading: Reading }) {
-  const money = (v: string | number) => formatMoney(Number(v));
-
-  return (
-    <Box sx={{ fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 13, maxWidth: 560 }}>
-      <Line label="Terminal" value={reading.register_name ?? `#${reading.register_id}`} />
-      <Line label="MIN" value={reading.min_no ?? '—'} />
-      <Line label="Serial No" value={reading.pos_serial_no ?? '—'} />
-      <Line label="PTU No" value={reading.ptu_number ?? '—'} />
-      <Line label="Z Counter" value={String(reading.z_counter)} />
-      <Line label="Reset Counter" value={String(reading.reset_counter)} />
-      <Divider sx={{ my: 1 }} />
-
-      <Line label="Covers From" value={formatDateTime(reading.covers_from)} />
-      <Line label="Covers To" value={formatDateTime(reading.covers_to)} />
-      <Line label="Beginning Invoice" value={reading.beginning_invoice_number ?? '—'} />
-      <Line label="Ending Invoice" value={reading.ending_invoice_number ?? '—'} />
-      <Divider sx={{ my: 1 }} />
-
-      <Line label="Transactions" value={String(reading.transaction_count)} />
-      <Line label="Gross Sales" value={money(reading.gross_sales)} />
-      <Line label="Less Discounts" value={`-${money(reading.discount_total)}`} />
-      <Line label="Net Sales" value={money(reading.net_sales)} bold />
-      <Divider sx={{ my: 1 }} />
-
-      <Line label="VATable Sales" value={money(reading.vatable_sales)} />
-      <Line label="VAT Amount" value={money(reading.vat_amount)} />
-      <Line label="VAT-Exempt Sales" value={money(reading.vat_exempt_sales)} />
-      <Line label="Zero-Rated Sales" value={money(reading.zero_rated_sales)} />
-      <Line label="Non-VAT Sales" value={money(reading.non_vat_sales)} />
-      <Divider sx={{ my: 1 }} />
-
-      <Line label="Senior Citizen Disc." value={money(reading.sc_discount_total)} />
-      <Line label="PWD Discount" value={money(reading.pwd_discount_total)} />
-      <Line label="5% BNPC Discount" value={money(reading.bnpc_discount_total)} />
-      <Line label="Other Discounts" value={money(reading.other_discount_total)} />
-      <Divider sx={{ my: 1 }} />
-
-      <Line label={`Voids (${reading.void_count})`} value={money(reading.void_total)} />
-      <Line label={`Returns (${reading.return_count})`} value={money(reading.return_total)} />
-      <Divider sx={{ my: 1 }} />
-
-      <Line label="Beginning Grand Total" value={money(reading.beginning_grand_total)} />
-      <Line label="Ending Grand Total" value={money(reading.ending_grand_total)} bold />
-    </Box>
   );
 }
 

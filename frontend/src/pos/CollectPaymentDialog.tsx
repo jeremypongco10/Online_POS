@@ -70,7 +70,7 @@ export function CollectPaymentDialog({ account, open, cashSessionId, methods, on
   return (
     <Dialog open={open && !!account} onClose={busy ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        Receive utang payment
+        Receive account payment
         <IconButton size="small" onClick={onClose} disabled={busy} aria-label="Close">
           <CloseIcon fontSize="small" />
         </IconButton>
@@ -114,7 +114,7 @@ export function CollectPaymentDialog({ account, open, cashSessionId, methods, on
             {method !== 'cash' && <TextField label="Reference" value={reference} onChange={(e) => setReference(e.target.value)} fullWidth />}
             {method === 'cash' && (
               <Typography variant="caption" color="text.secondary">
-                Goes into your drawer. It shows as "Utang Collected" when you close.
+                Goes into your drawer. It shows as "Account Payments" when you close.
               </Typography>
             )}
             {error && <Alert severity="error">{error}</Alert>}

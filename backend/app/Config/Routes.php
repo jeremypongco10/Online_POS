@@ -46,8 +46,10 @@ $routes->group('api/v1', ['namespace' => 'App\Controllers\Api\V1'], static funct
         });
 
         $routes->group('stores', static function (RouteCollection $routes) {
-            $routes->get('', 'StoresController::index', ['filter' => 'permission:stores.view']);
-            $routes->get('(:num)', 'StoresController::show/$1', ['filter' => 'permission:stores.view']);
+            // Read-only, and already narrowed to the caller's own branches: any role
+            // that works in a branch-based screen may list them (see PermissionFilter).
+            $routes->get('', 'StoresController::index', ['filter' => 'permission:stores.view,purchases.view,inventory.view,returns.view,cash-sessions.view,readings.view,reports.view,dashboard.view,products.view,sales.create']);
+            $routes->get('(:num)', 'StoresController::show/$1', ['filter' => 'permission:stores.view,purchases.view,inventory.view,returns.view,cash-sessions.view,readings.view,reports.view,dashboard.view,products.view,sales.create']);
             $routes->get('(:num)/users', 'StoresController::users/$1', ['filter' => 'permission:stores.view']);
             // Gated on sales.create (not stores.view) since this is what a
             // cashier's POS screen calls to populate a bagger picker.
@@ -160,6 +162,7 @@ $routes->group('api/v1', ['namespace' => 'App\Controllers\Api\V1'], static funct
             $routes->get('by-product/(:num)', 'InventoryController::byProduct/$1', ['filter' => 'permission:inventory.view']);
             $routes->get('(:num)', 'InventoryController::show/$1', ['filter' => 'permission:inventory.view']);
             $routes->post('adjust', 'InventoryController::adjust', ['filter' => 'permission:inventory.adjust']);
+            $routes->get('transfer-destinations', 'InventoryController::transferDestinations', ['filter' => 'permission:inventory.transfer']);
             $routes->post('transfer', 'InventoryController::transfer', ['filter' => 'permission:inventory.transfer']);
         });
 
@@ -223,8 +226,8 @@ $routes->group('api/v1', ['namespace' => 'App\Controllers\Api\V1'], static funct
 
         $routes->group('registers', static function (RouteCollection $routes) {
             $routes->get('stores/assignable', 'RegistersController::assignableStores', ['filter' => 'permission:registers.view']);
-            $routes->get('', 'RegistersController::index', ['filter' => 'permission:registers.view']);
-            $routes->get('(:num)', 'RegistersController::show/$1', ['filter' => 'permission:registers.view']);
+            $routes->get('', 'RegistersController::index', ['filter' => 'permission:registers.view,cash-sessions.view,readings.view,sales.create']);
+            $routes->get('(:num)', 'RegistersController::show/$1', ['filter' => 'permission:registers.view,cash-sessions.view,readings.view,sales.create']);
             $routes->post('', 'RegistersController::create', ['filter' => 'permission:registers.manage']);
             $routes->put('(:num)', 'RegistersController::update/$1', ['filter' => 'permission:registers.manage']);
             $routes->delete('(:num)', 'RegistersController::delete/$1', ['filter' => 'permission:registers.manage']);
@@ -232,6 +235,8 @@ $routes->group('api/v1', ['namespace' => 'App\Controllers\Api\V1'], static funct
 
         $routes->group('cash-sessions', static function (RouteCollection $routes) {
             $routes->get('', 'CashSessionsController::index', ['filter' => 'permission:cash-sessions.view']);
+            $routes->get('directory', 'CashSessionsController::directory', ['filter' => 'permission:cash-sessions.view']);
+            $routes->get('directory/summary', 'CashSessionsController::directorySummary', ['filter' => 'permission:cash-sessions.view']);
             $routes->get('(:num)', 'CashSessionsController::show/$1', ['filter' => 'permission:cash-sessions.view']);
             $routes->get('(:num)/movements', 'CashSessionsController::movements/$1', ['filter' => 'permission:cash-sessions.view']);
             $routes->get('(:num)/summary', 'CashSessionsController::summary/$1', ['filter' => 'permission:cash-sessions.view']);
@@ -258,6 +263,7 @@ $routes->group('api/v1', ['namespace' => 'App\Controllers\Api\V1'], static funct
         // action, not a resource with its own ongoing management surface.
         $routes->group('dev', static function (RouteCollection $routes) {
             $routes->post('reset-transactions', 'DevToolsController::resetTransactions', ['filter' => 'permission:companies.manage']);
+            $routes->post('reset-all', 'DevToolsController::resetAll', ['filter' => 'permission:companies.manage']);
         });
 
         // Back Office chat (direct messages and groups) — chat.access is
@@ -285,6 +291,10 @@ $routes->group('api/v1', ['namespace' => 'App\Controllers\Api\V1'], static funct
         // permanently and advances the terminal's Z counter.
         $routes->group('readings', static function (RouteCollection $routes) {
             $routes->get('x', 'ReadingsController::x', ['filter' => 'permission:readings.view']);
+            // Has a terminal had its Z? Checked by the POS when a drawer is
+            // opened (so cashiers need it too), and listed for supervisors.
+            $routes->get('status', 'ReadingsController::status', ['filter' => 'permission:readings.view,sales.create,cash-sessions.manage']);
+            $routes->get('missing', 'ReadingsController::missing', ['filter' => 'permission:readings.view,dashboard.view,cash-sessions.view']);
             $routes->get('z', 'ReadingsController::index', ['filter' => 'permission:readings.view']);
             $routes->get('z/(:num)', 'ReadingsController::show/$1', ['filter' => 'permission:readings.view']);
             $routes->post('z', 'ReadingsController::z', ['filter' => 'permission:readings.manage']);
@@ -339,8 +349,8 @@ $routes->group('api/v1', ['namespace' => 'App\Controllers\Api\V1'], static funct
         });
 
         $routes->group('payment-methods', static function (RouteCollection $routes) {
-            $routes->get('', 'PaymentMethodsController::index', ['filter' => 'permission:payment-methods.view']);
-            $routes->get('(:num)', 'PaymentMethodsController::show/$1', ['filter' => 'permission:payment-methods.view']);
+            $routes->get('', 'PaymentMethodsController::index', ['filter' => 'permission:payment-methods.view,sales.create,returns.view,reports.view,credit.collect,dashboard.view']);
+            $routes->get('(:num)', 'PaymentMethodsController::show/$1', ['filter' => 'permission:payment-methods.view,sales.create,returns.view,reports.view,credit.collect,dashboard.view']);
             $routes->post('', 'PaymentMethodsController::create', ['filter' => 'permission:payment-methods.manage']);
             $routes->put('(:num)', 'PaymentMethodsController::update/$1', ['filter' => 'permission:payment-methods.manage']);
             $routes->delete('(:num)', 'PaymentMethodsController::delete/$1', ['filter' => 'permission:payment-methods.manage']);
@@ -381,7 +391,7 @@ $routes->group('api/v1', ['namespace' => 'App\Controllers\Api\V1'], static funct
 
         $routes->group('reports', static function (RouteCollection $routes) {
             // Step 38 — Dashboard
-            $routes->get('dashboard', 'ReportsController::dashboard', ['filter' => 'permission:dashboard.view']);
+            $routes->get('dashboard', 'InsightReportsController::dashboard', ['filter' => 'permission:dashboard.view']);
 
             // Step 35 — Sales reports
             $routes->get('sales-summary', 'ReportsController::salesSummary', ['filter' => 'permission:reports.view']);
@@ -415,6 +425,29 @@ $routes->group('api/v1', ['namespace' => 'App\Controllers\Api\V1'], static funct
             $routes->get('discount-summary', 'ReportsController::discountSummary', ['filter' => 'permission:reports.view']);
             $routes->get('discounts-by-cashier', 'ReportsController::discountsByCashier', ['filter' => 'permission:reports.view']);
             $routes->get('discount-details', 'ReportsController::discountDetails', ['filter' => 'permission:reports.view']);
+
+            // Profit, busy hours, voids, stock pace, utang, returns,
+            // purchases, drawer shortages, loyalty and the returns/voids book.
+            $routes->get('profit', 'InsightReportsController::profit', ['filter' => 'permission:reports.view']);
+            $routes->get('hourly-sales', 'InsightReportsController::hourlySales', ['filter' => 'permission:reports.view']);
+            $routes->get('void-summary', 'InsightReportsController::voidSummary', ['filter' => 'permission:reports.view']);
+            $routes->get('void-log', 'InsightReportsController::voidLog', ['filter' => 'permission:reports.view']);
+            $routes->get('cancelled-sales', 'InsightReportsController::cancelledSales', ['filter' => 'permission:reports.view']);
+            $routes->get('exchanges', 'InsightReportsController::exchanges', ['filter' => 'permission:reports.view']);
+            $routes->get('payment-details', 'InsightReportsController::paymentDetails', ['filter' => 'permission:reports.view']);
+            $routes->get('cashiers', 'InsightReportsController::cashierOptions', ['filter' => 'permission:reports.view']);
+            $routes->get('stock-velocity', 'InsightReportsController::stockVelocity', ['filter' => 'permission:reports.view']);
+            $routes->get('receivables', 'InsightReportsController::receivables', ['filter' => 'permission:reports.view']);
+            $routes->get('returns-by-product', 'InsightReportsController::returnsByProduct', ['filter' => 'permission:reports.view']);
+            $routes->get('purchases-by-supplier', 'InsightReportsController::purchasesBySupplier', ['filter' => 'permission:reports.view']);
+            $routes->get('cash-variance', 'InsightReportsController::cashVariance', ['filter' => 'permission:reports.view']);
+            $routes->get('loyalty-points', 'InsightReportsController::loyaltyPoints', ['filter' => 'permission:reports.view']);
+            $routes->get('returns-voids-book', 'InsightReportsController::returnsVoidsBook', ['filter' => 'permission:reports.view']);
+            $routes->get('returns-summary', 'InsightReportsController::returnsSummary', ['filter' => 'permission:reports.view']);
+            $routes->get('sales-detail', 'InsightReportsController::salesDetail', ['filter' => 'permission:reports.view']);
+            $routes->get('sales-items', 'InsightReportsController::salesItems', ['filter' => 'permission:reports.view']);
+            $routes->get('returns-by-cashier', 'InsightReportsController::returnsByCashier', ['filter' => 'permission:reports.view']);
+            $routes->get('returns-by-branch', 'InsightReportsController::returnsByBranch', ['filter' => 'permission:reports.view']);
         });
     });
 });

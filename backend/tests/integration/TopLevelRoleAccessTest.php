@@ -195,7 +195,10 @@ final class TopLevelRoleAccessTest extends CIUnitTestCase
         $response->assertStatus(200);
         $names = array_column(json_decode($response->getJSON(), true)['data'], 'name');
         $this->assertNotContains('Dev Admin', $names);
-        $this->assertContains('Super Admin', $names);
+        // Since RoleLevels: a branch-level role sees no role above its own —
+        // neither the top-level accounts nor Company Admin.
+        $this->assertNotContains('Super Admin', $names);
+        $this->assertNotContains('Company Admin', $names);
     }
 
     public function testADevAdminCallerDoesSeeDevAdminInTheRolesList(): void

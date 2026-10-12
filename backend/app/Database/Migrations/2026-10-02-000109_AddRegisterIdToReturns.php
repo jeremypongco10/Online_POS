@@ -18,12 +18,15 @@ class AddRegisterIdToReturns extends Migration
         $this->forge->addColumn('returns', [
             'register_id' => ['type' => 'BIGINT', 'constraint' => 20, 'unsigned' => true, 'null' => true, 'after' => 'store_id'],
         ]);
-        $this->db->query('ALTER TABLE returns ADD INDEX returns_register_id (register_id)');
+        // Portable SQL (MySQL and the SQLite test database alike).
+        $this->db->query('CREATE INDEX returns_register_id ON returns (register_id)');
     }
 
     public function down()
     {
-        $this->db->query('ALTER TABLE returns DROP INDEX returns_register_id');
+        $this->db->query($this->db->DBDriver === 'MySQLi'
+            ? 'DROP INDEX returns_register_id ON returns'
+            : 'DROP INDEX returns_register_id');
         $this->forge->dropColumn('returns', 'register_id');
     }
 }

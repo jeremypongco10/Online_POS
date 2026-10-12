@@ -60,6 +60,16 @@ export interface FaqEntry {
    * which exist precisely for people without access).
    */
   permissions?: string[];
+  /** Philippine BIR material — hidden for a company on another tax system (GST). */
+  philippinesOnly?: boolean;
+  /** About daily Z-readings — hidden when the company has them switched off. */
+  zReadingsOnly?: boolean;
+}
+
+/** What about the company decides which country-specific answers apply. */
+export interface FaqContext {
+  philippines: boolean;
+  zReadings: boolean;
 }
 
 /**
@@ -68,7 +78,9 @@ export interface FaqEntry {
  * they can't open. A convenience, not a security boundary: the text ships
  * in the bundle either way.
  */
-export function canSeeFaq(entry: FaqEntry, hasPermission: (slug: string) => boolean): boolean {
+export function canSeeFaq(entry: FaqEntry, hasPermission: (slug: string) => boolean, context?: FaqContext): boolean {
+  if (context && entry.philippinesOnly && !context.philippines) return false;
+  if (context && entry.zReadingsOnly && !context.zReadings) return false;
   const required = entry.permissions ?? FAQ_CATEGORY_INFO[entry.category].permissions ?? [];
   return required.length === 0 || required.some(hasPermission);
 }
@@ -120,12 +132,12 @@ export const FAQ_ENTRIES: FaqEntry[] = [
   {
     id: 'charge-sale',
     category: 'Checkout',
-    question: 'How do I sell on utang (charge to account)?',
-    answer: 'Attach the customer, then in Payment choose "Charge it to account". It goes on their utang, up to their credit limit.',
+    question: 'How do I charge a sale to a customer\'s account?',
+    answer: 'Attach the customer, then in Payment choose "Charge it to account". It goes on their account, up to their credit limit.',
     path: 'POS → Pay (F11) → Charge it to account',
     steps: [
-      'Attach the customer to the sale first. Only customers with a credit limit can buy on utang.',
-      'Click "Pay". At the bottom, click "Charge it to account (utang)". It shows how much they can still charge.',
+      'Attach the customer to the sale first. Only customers with a credit limit can charge to their account.',
+      'Click "Pay". At the bottom, click "Charge it to account". It shows how much they can still charge.',
       'Paying part now? Use "Add another payment method" for the cash part, then "Charge the rest to account".',
       'If approval is on (Settings → Security), a supervisor types their username and password. Then click "Charge ₱…".',
     ],
@@ -318,7 +330,7 @@ export const FAQ_ENTRIES: FaqEntry[] = [
     question: 'What happens to stock when it sells',
     answer: 'For tracked products, each completed sale takes stock off that branch automatically.',
     tip: 'Products with "Track Inventory" off skip this entirely. They can be sold in any quantity and never show up in stock movements.',
-    warning: 'If a sale asks for more of a tracked product than the branch has, the whole sale is blocked until the quantity is fixed. Stock can never go below zero.',
+    warning: 'A sale is never blocked for stock: if an item shows as out of stock, the POS warns the cashier and sells it anyway, because the goods are at the counter and it\'s the count that\'s behind. The stock goes below zero (for example -2), which puts it on the Low stock list so someone recounts it or receives the delivery.',
     keywords: ['sell', 'stock deducted', 'insufficient stock', 'out of stock', 'checkout inventory'],
   },
   {
@@ -396,6 +408,7 @@ export const FAQ_ENTRIES: FaqEntry[] = [
   // ── Settings ──────────────────────────────────────────────────────────
   {
     id: 'bir-receipt-details',
+    philippinesOnly: true,
     category: 'Settings',
     permissions: ['stores.view'],
     question: 'What does "Print these on this branch\'s receipts" do?',
@@ -459,31 +472,107 @@ export const FAQ_ENTRIES: FaqEntry[] = [
   {
     id: 'dashboard-overview',
     category: 'Dashboard',
-    question: 'What do the Dashboard numbers mean?',
-    answer: 'A quick read on sales and stock for the period and branch you pick at the top.',
+    question: 'What is on the Dashboard?',
+    answer: 'How the day is going at a glance: sales and profit against the same time yesterday, what needs a look, when and how customers paid, and what sold.',
     path: 'Back Office → Dashboard',
     steps: [
-      'Total Sales, Total Transactions and Products Sold are for completed sales only.',
-      'Low Stock Items counts tracked products at or below their reorder level.',
-      'Sales Overview, Sales by Payment Method, Top Selling Products and Sales by Store break the same sales down.',
-      'Use the store filter ("All Stores") to see one branch on its own.',
+      'Top: pick Today, Yesterday or any date, and a branch (if you have more than one). The ⟳ button refreshes; while you view today it also refreshes by itself every minute.',
+      'First row: Net sales, Transactions, Average sale, Gross profit and Items sold, each with a ▲ or ▼ against the same time yesterday.',
+      'Second row: what needs a look — open drawers, low stock, refunds, voids and customer balances. Click one to go there.',
+      'Shortcuts: one click to the jobs you do most. You only see the ones your role can use.',
+      'Charts: sales by hour, the last 14 days, how customers paid, top categories, top products, branches, the latest sales and stock alerts.',
     ],
-    tip: 'Stock Alerts lists exactly which products are low. Click "View all" to jump to them.',
+    tip: 'Point at the small ⓘ beside any number or chart for a one-line explanation of it.',
     keywords: ['dashboard', 'home', 'overview', 'kpi', 'widgets', 'today sales'],
   },
   {
-    id: 'dashboard-quick-actions',
+    id: 'dashboard-sales-numbers',
     category: 'Dashboard',
-    question: 'What are the Quick Actions for?',
-    answer: 'One-click shortcuts to the jobs people do most from the Dashboard.',
+    question: 'What do Net sales, Transactions, Average sale and Items sold mean?',
+    answer: 'They count completed sales only, for the day and branch you picked.',
+    path: 'Back Office → Dashboard → first row',
     steps: [
-      '"New Sale" opens the POS register.',
-      '"Add Product" goes straight to adding products.',
-      '"View Reports" opens Reports.',
-      '"Manage Stock" opens Inventory.',
+      'Net sales: everything rung up, VAT included and after discounts. Voided sales and training-mode sales are left out.',
+      'Transactions: how many completed sales (receipts) there were.',
+      'Average sale: Net sales ÷ Transactions — what a typical customer spends per visit.',
+      'Items sold: every unit sold across all products. "Named customers" is how many sales had a customer attached.',
     ],
-    tip: 'You only see the shortcuts your role has permission to use.',
-    keywords: ['shortcut', 'quick actions', 'new sale', 'manage stock'],
+    warning: 'Refunds are not taken off Net sales. They show separately in the "Refunds" box, so you can see both.',
+    keywords: ['net sales', 'total sales', 'transactions', 'average sale', 'basket size', 'items sold', 'units'],
+  },
+  {
+    id: 'dashboard-compare',
+    category: 'Dashboard',
+    question: 'What do the green ▲ and red ▼ percentages mean?',
+    answer: 'They compare with the same time yesterday. At 11am you are compared with yesterday up to 11am, not with the whole of yesterday.',
+    path: 'Back Office → Dashboard → first row',
+    steps: [
+      'Green ▲ 12% means 12% more than at the same time yesterday. Red ▼ means less.',
+      'When you pick a past date, it compares with the whole day before instead.',
+      '"Nothing same time yesterday" means there was nothing to compare with — for example, the first day of sales.',
+    ],
+    tip: 'The same-time comparison is why a quiet morning does not look like a bad day: it is measured against yesterday\'s morning.',
+    keywords: ['percentage', 'compare', 'vs yesterday', 'up', 'down', 'arrow', 'growth'],
+  },
+  {
+    id: 'dashboard-profit',
+    category: 'Dashboard',
+    permissions: ['reports.view'],
+    question: 'How is Gross profit worked out?',
+    answer: 'Sales before VAT, minus what the items you sold cost you. Margin is profit as a percentage of sales before VAT.',
+    path: 'Back Office → Dashboard → Gross profit',
+    steps: [
+      'VAT is taken out first, because it belongs to the government, not the store.',
+      'Each sale keeps the item\'s cost at the time it was sold, so changing a cost later never changes past profit. Sales from before costs were kept use today\'s cost.',
+      'For the breakdown by product, category or branch, open Reports → Sales → Profit.',
+    ],
+    warning: 'An item with no cost entered counts its whole price as profit, which makes profit look too high. Enter costs in Products using the Prices button.',
+    keywords: ['profit', 'gross profit', 'margin', 'kita', 'tubo', 'cost'],
+  },
+  {
+    id: 'dashboard-signals',
+    category: 'Dashboard',
+    question: 'What are Open drawers, Low stock, Refunds, Voids and Customer balances?',
+    answer: 'The things worth a look today. Click any of them to go to that page.',
+    path: 'Back Office → Dashboard → second row',
+    steps: [
+      'Open drawers: cash drawers open right now at any POS.',
+      'Low stock: products at or below their reorder level right now. It turns red and shows "out" when something has run out.',
+      'Refunds: money given back for returns that day, and how many returns.',
+      'Voids: items voided at the till, sales cancelled before payment, and completed sales voided that day.',
+      'Customer balances: what all customers owe on their accounts right now, and how many of them owe something.',
+    ],
+    tip: 'Open drawers, Low stock and Customer balances are always "right now", even when you look at a past date. Refunds and Voids follow the date you pick.',
+    keywords: ['open drawers', 'low stock', 'refunds', 'voids', 'utang', 'alerts', 'needs attention'],
+  },
+  {
+    id: 'dashboard-charts',
+    category: 'Dashboard',
+    question: 'How do I read the Dashboard charts?',
+    answer: 'Point at any bar to read its exact amount. Every chart uses Net sales (VAT included) unless it says otherwise.',
+    path: 'Back Office → Dashboard',
+    steps: [
+      'Sales by hour: bars are the day you are viewing; the dashed line is the whole day before. The darker bar is the current hour.',
+      'Last 14 days: one bar per day, ending on the day you are viewing (the darker bar). Pointing at a bar also shows the 14-day average.',
+      'How customers paid: cash is what stayed in the drawer — change given back is already taken off. "Charged to account" is what customers will pay later.',
+      'Top categories and Top products: what brought in the most that day. Branches compares your branches (only when viewing all branches).',
+      'Latest sales and Stock alerts: the newest sales, and the products that most urgently need restocking.',
+    ],
+    keywords: ['chart', 'graph', 'sales by hour', 'busy hours', 'trend', 'payment methods', 'donut'],
+  },
+  {
+    id: 'dashboard-differs',
+    category: 'Dashboard',
+    question: 'Why is the Dashboard different from my drawer count or Z-reading?',
+    answer: 'They count different things. The Dashboard shows all sales; a drawer only counts its own cash, and a Z-reading covers one terminal.',
+    steps: [
+      'Net sales includes GCash, cards and charges to customer accounts; the drawer only has the cash.',
+      'Refunds are not taken off Net sales, but cash refunds do leave the drawer.',
+      'A Z-reading covers one terminal since its last Z; the Dashboard covers the whole branch (or all branches) for the calendar day.',
+      'Training-mode sales never count on the Dashboard.',
+    ],
+    tip: 'For the money in one drawer, open Cash Drawers and click the drawer — it shows exactly how its expected cash adds up.',
+    keywords: ['does not match', 'different', 'z reading', 'drawer', 'mismatch', 'wrong total'],
   },
 
   // ── Products ──────────────────────────────────────────────────────────
@@ -819,13 +908,13 @@ export const FAQ_ENTRIES: FaqEntry[] = [
   {
     id: 'credit-limit',
     category: 'Customers',
-    question: 'How do I let a customer buy on utang?',
-    answer: 'Give them a credit limit. Zero means no utang; anything above it lets them charge up to that amount.',
-    path: 'Back Office → Customers → click the customer → Utang account',
+    question: 'How do I let a customer charge to their account?',
+    answer: 'Give them a credit limit. Zero means no charging; anything above it lets them charge up to that amount.',
+    path: 'Back Office → Customers → click the customer → Customer account',
     steps: [
       'Open the customer.',
-      'Under Utang account, enter the Credit limit and click "Save".',
-      'Set it back to 0 to stop them buying on utang. What they already owe stays on their account.',
+      'Under Customer account, enter the Credit limit and click "Save".',
+      'Set it back to 0 to stop them charging to their account. What they already owe stays on their account.',
     ],
     warning: 'Only supervisors and managers (Approve Charge Sales permission) can set or change a credit limit — a cashier cannot raise one and then charge against it.',
     keywords: ['credit limit', 'utang limit', 'allow utang', 'charge limit'],
@@ -833,23 +922,23 @@ export const FAQ_ENTRIES: FaqEntry[] = [
   {
     id: 'collect-utang',
     category: 'Customers',
-    question: 'How does a customer pay their utang?',
+    question: 'How does a customer pay what they owe on their account?',
     answer: 'At the POS, or in the Back Office. Every payment lowers their balance and is kept in their history.',
     steps: [
       'At the POS: attach the customer. Next to their name it shows "owes ₱… · receive". Click it, enter the amount, and choose how they paid.',
-      'Cash taken at the POS goes into your drawer and shows as "Utang Collected" when you close.',
-      'In the Back Office (GCash, bank transfer, cash at the office): open the customer → Utang account → Record a payment.',
+      'Cash taken at the POS goes into your drawer and shows as "Account Payments" when you close.',
+      'In the Back Office (GCash, bank transfer, cash at the office): open the customer → Customer account → Record a payment.',
     ],
-    tip: 'Use the "Owes you" card on the Customers page to list everyone with an unpaid balance — and Export it as a collection list.',
+    tip: 'Use the "Customer balances" card on the Customers page to list everyone with an unpaid balance — and Export it as a collection list.',
     keywords: ['pay utang', 'collect', 'collection', 'bayad utang', 'payment on account', 'receivable'],
   },
   {
     id: 'utang-aging',
     category: 'Customers',
     question: 'How do I see who owes the most, and for how long?',
-    answer: 'The "Owes you" card lists everyone with a balance; each customer\'s details show how old the debt is.',
+    answer: 'The "Customer balances" card lists everyone with a balance; each customer\'s details show how old the debt is.',
     steps: [
-      'Click "Owes you" on the Customers page, then sort by the Owes column.',
+      'Click "Customer balances" on the Customers page, then sort by the Balance column.',
       'Open a customer: the age chips (0–30, 31–60, 61–90, 90+ days) show how long the money has been owed.',
       'Payments clear the oldest charges first.',
     ],
@@ -953,14 +1042,16 @@ export const FAQ_ENTRIES: FaqEntry[] = [
     category: 'Cash Drawer',
     permissions: ['cash-sessions.view'],
     question: 'How do I check a cashier\'s drawer after a shift?',
-    answer: 'Cash Drawers lists every session with its opening, counted cash and difference.',
+    answer: 'Cash Drawers lists every drawer with what should have been in it, what was counted, and any shortage.',
     path: 'Back Office → Cash Drawers',
     steps: [
-      'Use "View" to show Open or Closed sessions, and filter by terminal.',
-      'Compare "Counted" with what was expected. "Difference" shows any over or short.',
-      'Open a session for the breakdown: Opening Cash, Cash Sales, Cash In, Cash Out, Expected Cash and Counted Cash.',
+      'Pick the dates (Today, Last 7 days…). Click the "Short", "Over" or "Open now" card to show only those drawers.',
+      'Compare "Expected" with "Counted". "Difference" is red when the drawer came up short.',
+      'Click the eye icon on a drawer for how it added up: opening cash, cash sales, account payments, cash in and out, and cash refunds.',
+      'Use "Export" for a spreadsheet, or print the cash drawer report with sign-off lines.',
     ],
-    keywords: ['drawer session', 'over short', 'cash difference', 'shift report'],
+    tip: 'The details also show the shift\'s voids and cancelled sales, a quick way to spot an unusual shift.',
+    keywords: ['drawer session', 'over short', 'cash difference', 'shift report', 'shortage', 'kulang'],
   },
   {
     id: 'cash-in-out',
@@ -969,11 +1060,47 @@ export const FAQ_ENTRIES: FaqEntry[] = [
     question: 'How do I record cash taken out or put in the drawer?',
     answer: 'Record it as a movement, so the expected cash at closing stays right.',
     steps: [
-      'Open the drawer session and click "Record a Movement".',
-      'Pick "Cash In" (like extra change) or "Cash Out" (like a pickup or a payout), enter the amount and the reason, and save.',
+      'Click "Open now", then the eye icon on the drawer.',
+      'Under "Record cash in or out", pick "Cash out" (like a pickup or a payout) or "Cash in" (like extra change).',
+      'Enter the amount and the reason, then click "Record". Expected cash updates right away.',
     ],
+    tip: 'Only an open drawer can take cash in or out. Once it is closed, its count is final.',
     warning: 'Cash moved without being recorded shows up as a difference when the shift closes.',
     keywords: ['cash in', 'cash out', 'pickup', 'payout', 'petty cash', 'change fund'],
+  },
+  {
+    id: 'end-of-day',
+    zReadingsOnly: true,
+    category: 'Cash Drawer',
+    permissions: ['readings.manage', 'cash-sessions.manage'],
+    question: 'How do I close the day (end of day)?',
+    answer: 'At the POS, close the terminal and take its Z-reading in one step. BIR expects one Z-reading per terminal per business day.',
+    path: 'POS → Account menu → Close POS Terminal',
+    steps: [
+      'When the last shift ends, open Close POS Terminal and count the drawer.',
+      'Leave "Also take the Z-reading (end of day)" ticked, then click "Close and take Z-reading".',
+      'The Z-reading appears — click Print and file it with the day\'s papers.',
+      'Do this on every terminal that sold today.',
+    ],
+    tip: 'Untick the Z-reading box if the terminal opens again later the same day (for example, between shifts). Only the last close of the day needs the Z.',
+    warning: 'Only people who can issue readings (supervisors and managers) see the Z-reading option. A cashier closing alone only closes the drawer — a supervisor then takes the Z.',
+    keywords: ['end of day', 'eod', 'close the day', 'z reading', 'closing', 'day end', 'z report'],
+  },
+  {
+    id: 'missing-z',
+    zReadingsOnly: true,
+    category: 'Cash Drawer',
+    permissions: [],
+    question: 'What does "Missing Z-reading" mean?',
+    answer: 'A terminal sold on an earlier day and that day was never closed with a Z-reading.',
+    steps: [
+      'You see it on the Dashboard, on Cash Drawers → X/Z Readings, and when a terminal is opened the next morning.',
+      'A supervisor or manager can take it straight away from the POS ("Take the Z-reading now") or from Cash Drawers → X/Z Readings.',
+      'A Z taken the next morning is dated to the day of the sales it covers, not the day it was taken.',
+      'Opening the terminal is never blocked — you can still sell — but take the Z before you start, so today\'s sales stay separate.',
+    ],
+    warning: 'A Z-reading can\'t be taken while a drawer is still open on that terminal. Close the drawer first.',
+    keywords: ['missing z', 'no z reading', 'forgot z', 'z not taken', 'bir', 'end of day'],
   },
   {
     id: 'past-z-readings',
@@ -991,24 +1118,135 @@ export const FAQ_ENTRIES: FaqEntry[] = [
     id: 'reports-overview',
     category: 'Reports',
     question: 'Which report should I use?',
-    answer: 'Reports has four tabs: Sales, Discounts, Inventory and Audit Trail.',
+    answer: 'Reports has five tabs: Sales, Discounts, Inventory, Cashiers & Customers, and Audit Trail.',
     path: 'Back Office → Reports',
     steps: [
-      'Sales: Summary, Daily trend, Monthly trend, By branch, By cashier, By bagger, Top products, By category, Payment methods, VAT summary and Sales Book (BIR).',
+      'Sales → Detail: Every sale (one row per transaction — click one to see its items) and Every item sold (one row per line, for spreadsheets). Filter by cashier, payment method and status (completed or voided).',
+      'Sales: Summary (compared with the period before, and after returns), trends, Busy hours, Profit by product / category / branch, sales by branch, cashier, bagger, product, category and payment method, and the BIR books.',
+      'Returns (in the Sales tab): Summary (refunds by day, reason and refund method), By product, By cashier (with who approved) and By branch.',
       'Discounts: By discount type, By cashier, SC / PWD register, and Manual discounts.',
-      'Inventory: Valuation, Current stock, Low stock, Movement summary, Adjustments and Transfers.',
+      'Inventory: Valuation, Current stock, Low stock, Reorder suggestions, Slow-moving stock, movements, and Purchases by supplier.',
+      'Cashiers & Customers: Voids & reprints, Void log, Cash short / over, Receivables aging and Loyalty points.',
       'Audit Trail: who did what, and when.',
     ],
     tip: 'Pick a report from the chips at the top, then the branch and dates (presets like Today, This month or Last month). Every report has Export: Excel, CSV, or a printable PDF with totals.',
     keywords: ['reports', 'sales report', 'which report', 'analytics'],
   },
   {
+    id: 'reports-profit',
+    category: 'Reports',
+    permissions: ['reports.view'],
+    question: 'How do I see my profit?',
+    answer: 'Sales tab → Profit. It shows sales before VAT, what the items cost you, the profit and the margin.',
+    path: 'Back Office → Reports → Sales → Profit',
+    steps: [
+      'Pick "By product", "By category" or "By branch" under Profit.',
+      'Choose the dates. The cards show gross profit, margin and the cost of what was sold.',
+      'A margin in red means you sold below cost; amber means under 10%.',
+    ],
+    tip: 'Each sale keeps the item’s cost at the time it was sold, so changing a cost later never changes past profit.',
+    warning: 'An item with no cost entered counts its whole price as profit. Add the cost in Products, using the Prices button.',
+    keywords: ['profit', 'margin', 'kita', 'tubo', 'gross profit', 'cost of goods', 'cogs'],
+  },
+  {
+    id: 'reports-reorder',
+    category: 'Reports',
+    permissions: ['reports.view'],
+    question: 'What should I reorder, and what isn’t selling?',
+    answer: 'Inventory tab → "Reorder suggestions" and "Slow-moving stock".',
+    path: 'Back Office → Reports → Inventory',
+    steps: [
+      'Reorder suggestions: items that will run out within the days you pick, at the pace they sold over the last 30 days, with how much to order for the next 30 days.',
+      'Slow-moving stock: items still on the shelf that haven’t sold in 30, 60, 90 or 180 days, and the money tied up in them.',
+      'Export either one to Excel to send to a supplier or plan a sale.',
+    ],
+    keywords: ['reorder', 'restock', 'slow moving', 'dead stock', 'not selling', 'what to order'],
+  },
+  {
+    id: 'reports-cashiers',
+    category: 'Reports',
+    permissions: ['reports.view'],
+    question: 'How do I check a cashier’s voids or shortages?',
+    answer: 'Reports → Cashiers & Customers.',
+    path: 'Back Office → Reports → Cashiers & Customers',
+    steps: [
+      '"Voids & reprints": each cashier’s item voids, cancelled and voided sales and reprinted receipts, against what they sold. Above 2% of sales is worth a look.',
+      '"Void log": every void with the reason and who approved it.',
+      '"Cash short / over": each cashier’s drawer counts across all their shifts.',
+    ],
+    keywords: ['voids', 'void report', 'shortage', 'kulang', 'reprint', 'cashier report', 'loss prevention'],
+  },
+  {
+    id: 'reports-payment-references',
+    category: 'Reports',
+    permissions: ['reports.view'],
+    question: 'Where do I see the reference numbers typed at payment?',
+    answer: 'Reports → Sales → Detail → Every payment.',
+    path: 'Back Office → Reports → Sales → Every payment',
+    steps: [
+      'One row per payment: date, invoice, cashier, method, amount and the reference numbers (approval code, trace no., last 4 digits…).',
+      'Pick a method (e.g. GCash or Card) and search a reference number to find a single transaction.',
+      'Export to Excel to match against a GCash or card settlement — each reference gets its own column.',
+      'Opening a sale in "Every sale" also shows each payment with its references.',
+    ],
+    keywords: ['reference', 'reference number', 'approval code', 'trace', 'gcash reference', 'card reference', 'settlement', 'payment details', 'payment mode'],
+  },
+  {
+    id: 'reports-exchanges',
+    category: 'Reports',
+    permissions: ['reports.view'],
+    question: 'Where do I see exchanges (return and replace)?',
+    answer: 'Reports → Sales → Returns → Exchanges.',
+    path: 'Back Office → Reports → Sales → Exchanges',
+    steps: [
+      'Each exchange shows what came back next to what replaced it, with both invoice numbers.',
+      'Difference: "+₱38.00 paid" when the replacement cost more, "₱20.00 back" when it cost less, or "Even swap".',
+      '"Credit not used" lists returns given as exchange credit that the customer hasn\'t spent yet; "Refunded instead" ones were paid out as money.',
+      'Click one to see both sides and print it.',
+    ],
+    keywords: ['exchange', 'replace', 'replacement', 'swap', 'return and replace', 'palit', 'exchange credit'],
+  },
+  {
+    id: 'reports-cancelled-sales',
+    category: 'Reports',
+    permissions: ['reports.view'],
+    question: 'Where do I see a cancelled sale and what was in it?',
+    answer: 'Reports → Sales → Detail → Cancelled sales.',
+    path: 'Back Office → Reports → Sales → Cancelled sales',
+    steps: [
+      'Each cancelled sale shows when, the branch and terminal, the cashier, the customer, the amount, the reason and who approved it.',
+      'Click one to see every item that was in the cart. Items voided before the cancel show crossed out.',
+      'A cancelled sale was never paid, so it has no receipt and is in no sales total.',
+      'Sales cancelled before this report was added show only their item count, amount and reason.',
+    ],
+    keywords: ['cancelled sale', 'cancel sale', 'cancelled transaction', 'cancelled cart', 'void cart', 'abandoned sale'],
+  },
+  {
+    id: 'reports-returns',
+    category: 'Reports',
+    permissions: ['reports.view'],
+    question: 'How do I see how much was refunded, and why?',
+    answer: 'Reports → Sales → Returns. Four reports show refunds by day, by product, by cashier and by branch.',
+    path: 'Back Office → Reports → Sales → Returns',
+    steps: [
+      'Summary: refunds day by day, with the reasons things came back and how the money was given back (cash, GCash, exchange credit).',
+      'By product: what comes back most, and what share of each product\'s sales came back.',
+      'By cashier: who handed out refunds and who approved them, as a share of what each cashier sold. Above 2% is amber, above 5% red.',
+      'By branch: how much each branch refunded against what it sold.',
+    ],
+    tip: 'The Sales Summary shows "After returns" too: net sales minus refunds in the same period. Net sales itself stays as rung up, so it matches the Sales Book.',
+    warning: '"Without another approver" on By cashier counts refunds nobody else signed off on — approval was off, or the cashier approved their own. Worth a look if it is high.',
+    keywords: ['returns report', 'refunds', 'refund report', 'return rate', 'why returned', 'sales after returns'],
+  },
+  {
     id: 'reports-bir',
+    philippinesOnly: true,
     category: 'Reports',
     question: 'Where are the BIR reports?',
-    answer: 'The Sales Book and the SC / PWD Register are both under Reports.',
+    answer: 'The Sales Book, the Returns & voids book and the SC / PWD Register are all under Reports.',
     steps: [
       'Sales tab → "Sales Book (BIR)" for the per-invoice sales book. Download it as CSV.',
+      'Sales tab → "Returns & voids book" for every refund, return and voided sale, with who did it and who approved it.',
       'Discounts tab → "SC / PWD Register" for senior citizen and PWD discounts, with names and ID numbers.',
       'For daily readings, see Cash Drawers → X/Z Readings.',
     ],
@@ -1063,9 +1301,20 @@ export const FAQ_ENTRIES: FaqEntry[] = [
 
   // ── Settings ──────────────────────────────────────────────────────────
   {
+    id: 'timezone',
+    category: 'Settings',
+    permissions: ['companies.manage'],
+    question: 'What does the Timezone setting do?',
+    answer: 'It sets when your business day starts and ends — the time on every sale, the Dashboard\'s "today", reports and Z-readings.',
+    path: 'Back Office → Settings → Business Information → Timezone',
+    steps: ['Pick your timezone (Philippines: Asia/Manila) and click "Save Business Profile".'],
+    warning: 'Set it once, before you start selling. Times already recorded keep the time they were stamped with.',
+    keywords: ['timezone', 'time zone', 'wrong time', 'wrong date', 'clock', 'asia manila'],
+  },
+  {
     id: 'setup-guide',
     category: 'Settings',
-    permissions: ['stores.view', 'registers.view', 'payment-methods.view', 'invoice-series.view', 'taxes.view', 'units.view', 'companies.manage'],
+    permissions: ['companies.manage'],
     question: 'Where do I start when setting up?',
     answer: 'The Setup Guide walks through everything a new company needs, in order.',
     path: 'Back Office → Settings → Setup Guide',
@@ -1110,7 +1359,7 @@ export const FAQ_ENTRIES: FaqEntry[] = [
       '"Voiding a single item": recommended off, since mis-scans are frequent.',
       '"Cancelling an entire sale": recommended on.',
       '"Returns and replacements": recommended on, since a refund hands money back.',
-      '"Charge to account (utang)": recommended on — the goods leave unpaid. The credit limit applies either way.',
+      '"Charge to account": recommended on — the goods leave unpaid. The credit limit applies either way.',
     ],
     tip: 'Either way the cashier picks a reason, and every void and cancellation is recorded in the Audit Trail.',
     keywords: ['supervisor approval', 'void approval', 'cancel approval', 'override'],

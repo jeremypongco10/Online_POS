@@ -502,6 +502,27 @@ class InventoryController extends BaseApiController
         return $this->ok(model(InventoryModel::class)->find($inventoryId), 'Inventory adjusted');
     }
 
+    /** Every active branch of the caller's company — where a transfer may be sent. */
+    private function destinationStores(): array
+    {
+        return model(StoreModel::class)
+            ->select('id, name, code')
+            ->where('company_id', Services::authContext()->companyId)
+            ->where('is_active', 1)
+            ->orderBy('name', 'ASC')
+            ->findAll();
+    }
+
+    /**
+     * GET /api/v1/inventory/transfer-destinations — the branches a transfer
+     * can go to: names and codes only (no stock or settings), so a
+     * single-branch manager can pick where to send stock.
+     */
+    public function transferDestinations()
+    {
+        return $this->ok($this->destinationStores());
+    }
+
     /** POST /api/v1/inventory/transfer  body: { product_id, from_store_id, to_store_id, quantity, notes? } */
     public function transfer()
     {
@@ -523,11 +544,14 @@ class InventoryController extends BaseApiController
             return $this->apiFail('Unknown product_id', 422);
         }
 
-        $allowedStores = $this->allowedStoreIds();
-        if (! in_array((int) $payload['from_store_id'], $allowedStores, true)) {
-            return $this->apiFail('Unknown from_store_id', 422);
+        // Stock may only leave a branch you work at, but it can go to any
+        // active branch of the company — a branch manager sends stock to a
+        // sister branch without having to be assigned there too. Pulling
+        // stock OUT of a branch you don't manage is still refused.
+        if (! in_array((int) $payload['from_store_id'], $this->allowedStoreIds(), true)) {
+            return $this->apiFail('You can only transfer stock out of a branch you work at.', 403);
         }
-        if (! in_array((int) $payload['to_store_id'], $allowedStores, true)) {
+        if (! in_array((int) $payload['to_store_id'], array_map(static fn ($s) => (int) $s->id, $this->destinationStores()), true)) {
             return $this->apiFail('Unknown to_store_id', 422);
         }
 

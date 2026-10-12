@@ -13,5 +13,6 @@ class DatabaseSeeder extends Seeder
         $this->call(RoleSeeder::class);
         $this->call(UnitSeeder::class);
         $this->call(TaxRateSeeder::class);
+        $this->call(PaymentMethodSeeder::class);
     }
 }

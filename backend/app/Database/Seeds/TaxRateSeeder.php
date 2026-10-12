@@ -19,10 +19,15 @@ use CodeIgniter\Database\Seeder;
 class TaxRateSeeder extends Seeder
 {
     private array $taxRates = [
-        ['name' => 'VAT', 'rate' => 12.0000, 'is_default' => 1],
-        ['name' => 'VAT EXEMPT', 'rate' => 0.0000, 'is_default' => 0],
-        ['name' => 'ZERO RATED', 'rate' => 0.0000, 'is_default' => 0],
-        ['name' => 'NON VAT', 'rate' => 0.0000, 'is_default' => 0],
+        // Matches what a live install has (SeedProtectedDefaultTaxRates /
+        // SeedRemainingVatClassificationRates): the standard rate of each
+        // regime plus the BIR classifications, all protected (is_system) so
+        // they can't be deleted. GST is there for a company on PGK.
+        ['name' => 'VAT', 'tax_system' => 'vat', 'rate' => 12.0000, 'is_default' => 1],
+        ['name' => 'GST', 'tax_system' => 'gst', 'rate' => 10.0000, 'is_default' => 1],
+        ['name' => 'VAT EXEMPT', 'tax_system' => 'vat', 'rate' => 0.0000, 'is_default' => 0],
+        ['name' => 'ZERO RATED', 'tax_system' => 'vat', 'rate' => 0.0000, 'is_default' => 0],
+        ['name' => 'NON VAT', 'tax_system' => 'vat', 'rate' => 0.0000, 'is_default' => 0],
     ];
 
     public function run()
@@ -49,8 +54,10 @@ class TaxRateSeeder extends Seeder
             $this->db->table('tax_rates')->insert([
                 'company_id' => $company->id,
                 'name' => $taxRate['name'],
+                'tax_system' => $taxRate['tax_system'],
                 'rate' => $taxRate['rate'],
                 'is_default' => $taxRate['is_default'],
+                'is_system' => 1,
                 'is_active' => 1,
                 'created_at' => $now,
                 'updated_at' => $now,

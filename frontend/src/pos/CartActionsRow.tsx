@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactElement } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import type { Bagger, Customer } from '../api/types';
@@ -6,6 +6,15 @@ import { KeyHint } from './KeyHint';
 import { PosHelpDialog } from './PosHelpDialog';
 import { POS_ACCENT, POS_ACTION_TINTS } from './format';
 import { focusProductSearch } from './productGridNav';
+import HelpOutlineRoundedIcon from '@mui/icons-material/HelpOutlineRounded';
+import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
+import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
+import ShoppingBagOutlinedIcon from '@mui/icons-material/ShoppingBagOutlined';
+import LocalOfferOutlinedIcon from '@mui/icons-material/LocalOfferOutlined';
+import RemoveShoppingCartOutlinedIcon from '@mui/icons-material/RemoveShoppingCartOutlined';
+import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
+import AssignmentReturnOutlinedIcon from '@mui/icons-material/AssignmentReturnOutlined';
+import CancelOutlinedIcon from '@mui/icons-material/CancelOutlined';
 
 interface Props {
   customer: Customer | null;
@@ -73,6 +82,7 @@ interface Props {
  */
 function ActionButton({
   id,
+  icon,
   label,
   keyLabel,
   tint,
@@ -82,6 +92,8 @@ function ActionButton({
   compact = false,
 }: {
   id: string;
+  /** Sits before the label, in the action's own colour (white once the button fills). */
+  icon: ReactElement;
   label: string;
   /**
    * Optional because F12 is deliberately never handed out here — it's
@@ -208,6 +220,11 @@ function ActionButton({
                 color: 'text.secondary',
               }),
         },
+        '& .pos-action-icon': {
+          color: filled ? '#fff' : tint,
+          transition: 'color 0.15s ease',
+        },
+        ...((danger || filled) && { '&:hover .pos-action-icon': { color: '#fff' } }),
         '&:hover': {
           // Danger fills solid instead of deepening: the one button whose
           // hover should feel like a commitment rather than a highlight.
@@ -253,11 +270,18 @@ function ActionButton({
           wrapped would push the keycap out of the tile and make one button
           taller than the rest of the row. */}
       <Box sx={{ minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.25 }}>
-        <Box
-          component="span"
-          sx={{ minWidth: 0, maxWidth: '100%', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
-        >
-          {label}
+        <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, maxWidth: '100%' }}>
+          <Box
+            component="span"
+            className="pos-action-icon"
+            aria-hidden
+            sx={{ display: 'flex', flexShrink: 0, '& svg': { fontSize: compact ? 16 : 18 } }}
+          >
+            {icon}
+          </Box>
+          <Box component="span" sx={{ minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {label}
+          </Box>
         </Box>
         {keyLabel && <KeyHint label={keyLabel} onAccent={filled} />}
       </Box>
@@ -385,6 +409,7 @@ export function CartActionsRow({
           or not there's a cart. */}
       <ActionButton
         id="pos-help-button"
+        icon={<HelpOutlineRoundedIcon />}
         label="Help"
         keyLabel="F1"
         tint={POS_ACTION_TINTS.shortcuts}
@@ -403,6 +428,7 @@ export function CartActionsRow({
           of its own here, so it doesn't need an equal share of the row. */}
       <ActionButton
         id="pos-action-search"
+        icon={<SearchRoundedIcon />}
         label="Search"
         keyLabel="F2"
         tint={POS_ACTION_TINTS.search}
@@ -412,6 +438,7 @@ export function CartActionsRow({
 
       <ActionButton
         id="pos-action-add-customer"
+        icon={<PersonOutlineRoundedIcon />}
         label="Customer"
         keyLabel="F3"
         tint={POS_ACTION_TINTS.customer}
@@ -421,6 +448,7 @@ export function CartActionsRow({
 
       <ActionButton
         id="pos-action-bagger"
+        icon={<ShoppingBagOutlinedIcon />}
         label="Bagger"
         keyLabel="F4"
         tint={POS_ACTION_TINTS.bagger}
@@ -439,6 +467,7 @@ export function CartActionsRow({
               otherwise. */}
           <ActionButton
             id="pos-action-discount"
+            icon={<LocalOfferOutlinedIcon />}
             label="Discount"
             keyLabel="F5"
             tint={POS_ACTION_TINTS.discount}
@@ -467,6 +496,7 @@ export function CartActionsRow({
               cashier looking at the screen. */}
           <ActionButton
             id="pos-action-void-item"
+            icon={<RemoveShoppingCartOutlinedIcon />}
             label="Void Item"
             keyLabel="F7"
             tint={POS_ACTION_TINTS.voidItem}
@@ -481,6 +511,7 @@ export function CartActionsRow({
               sharing costs nothing. */}
           <ActionButton
             id="pos-action-reprint"
+            icon={<PrintOutlinedIcon />}
             label="Reprint"
             keyLabel="F7"
             tint={POS_ACTION_TINTS.reprint}
@@ -489,6 +520,7 @@ export function CartActionsRow({
 
           <ActionButton
             id="pos-action-return"
+            icon={<AssignmentReturnOutlinedIcon />}
             label="Return"
             keyLabel="F8"
             tint={POS_ACTION_TINTS.return}
@@ -525,6 +557,7 @@ export function CartActionsRow({
               difference before the click, not after. */}
           <ActionButton
             id="pos-action-cancel"
+            icon={<CancelOutlinedIcon />}
             label="Cancel Sale"
             keyLabel="F9"
             tint={POS_ACTION_TINTS.cancel}

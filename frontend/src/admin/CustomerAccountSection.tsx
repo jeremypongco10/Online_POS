@@ -110,7 +110,7 @@ export function CustomerAccountSection({ customerId, onChanged }: Props) {
     setSaved(null);
     try {
       await api.put(`/customers/${customerId}`, { credit_limit: value });
-      setSaved(value > 0 ? `Credit limit set to ${money(value)}` : 'Utang turned off for this customer');
+      setSaved(value > 0 ? `Credit limit set to ${money(value)}` : 'Charging to account turned off for this customer');
       load();
       onChanged();
     } catch (err) {
@@ -142,7 +142,7 @@ export function CustomerAccountSection({ customerId, onChanged }: Props) {
               {account.credit_limit > 0 ? `of ${money(account.credit_limit)} limit` : 'No credit limit'}
             </Typography>
             <Typography variant="body2" sx={{ fontWeight: 700 }}>
-              {account.credit_limit > 0 ? `${money(account.available)} available` : 'Utang is off'}
+              {account.credit_limit > 0 ? `${money(account.available)} available` : 'Charging is off'}
             </Typography>
           </Box>
         </Stack>
@@ -207,21 +207,29 @@ export function CustomerAccountSection({ customerId, onChanged }: Props) {
       )}
 
       {canSetLimit && (
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
-          <TextField
-            size="small"
-            label="Credit limit"
-            type="number"
-            value={limitText}
-            onChange={(e) => setLimitText(e.target.value)}
-            helperText="0 turns utang off for this customer."
-            slotProps={{ htmlInput: { min: 0, step: 'any' }, input: { startAdornment: <InputAdornment position="start">{symbol}</InputAdornment> } }}
-            sx={{ flex: 1 }}
-          />
-          <Button variant="outlined" disabled={busy !== null || parseFloat(limitText) === account.credit_limit} onClick={saveLimit} sx={{ mt: '2px' }}>
-            {busy === 'limit' ? 'Saving…' : 'Save'}
-          </Button>
-        </Stack>
+        <Box>
+          {/* Label and hint sit outside the row, so the button lines up with the input itself. */}
+          <Typography component="label" htmlFor="credit-limit" variant="body2" color="text.secondary" sx={{ display: 'block', mb: 0.75 }}>
+            Credit limit
+          </Typography>
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'stretch' }}>
+            <TextField
+              id="credit-limit"
+              size="small"
+              type="number"
+              value={limitText}
+              onChange={(e) => setLimitText(e.target.value)}
+              slotProps={{ htmlInput: { min: 0, step: 'any' }, input: { startAdornment: <InputAdornment position="start">{symbol}</InputAdornment> } }}
+              sx={{ flex: 1 }}
+            />
+            <Button variant="outlined" disabled={busy !== null || parseFloat(limitText) === account.credit_limit} onClick={saveLimit} sx={{ minWidth: 80 }}>
+              {busy === 'limit' ? 'Saving…' : 'Save'}
+            </Button>
+          </Stack>
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75 }}>
+            0 means this customer cannot charge to their account.
+          </Typography>
+        </Box>
       )}
 
       {error && <Alert severity="error">{error}</Alert>}
@@ -229,7 +237,7 @@ export function CustomerAccountSection({ customerId, onChanged }: Props) {
 
       {account.entries.length === 0 ? (
         <Typography variant="body2" color="text.secondary">
-          No utang yet.
+          No charges yet.
         </Typography>
       ) : (
         <Stack spacing={0.75}>

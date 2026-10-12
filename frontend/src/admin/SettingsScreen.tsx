@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../api/client';
 import type { Company, OpeningFloatMode, PaymentMethodOption, Register, Store, TaxRate, Unit } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
@@ -13,8 +13,10 @@ import { Modal } from './Modal';
 import { DetailView, StatusChip } from './DetailView';
 import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
+import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlined';
 import {
   CURRENCIES,
+  countryDefaults,
   currencyName,
   currencySymbol,
   DEFAULT_CURRENCY,
@@ -34,6 +36,7 @@ import { SectionTabs } from './SectionTabs';
 import { InvoiceSeriesTab } from './InvoiceSeriesTab';
 import { BusinessInformationTab } from './BusinessInformationTab';
 import { SetupGuideTab } from './SetupGuideTab';
+import { TerminalSetupTab } from './TerminalSetupTab';
 import type { SetupSection } from './SetupGuideTab';
 import { InlineSelectFilter } from './InlineSelectFilter';
 import { SearchableSelect } from './SearchableSelect';
@@ -62,6 +65,7 @@ import SellOutlinedIcon from '@mui/icons-material/SellOutlined';
 import WarningAmberOutlinedIcon from '@mui/icons-material/WarningAmberOutlined';
 import Switch from '@mui/material/Switch';
 import { useRouteState } from '../routing';
+import { storeLabel } from '../storeLabel';
 
 /**
  * Eight tabs in three groups, down from ten ungrouped ones. Two pairs
@@ -81,8 +85,8 @@ import { useRouteState } from '../routing';
  * The groups are presentation only — SectionTabs renders them as one
  * strip with dividers, so a tab is still just a tab in the URL.
  */
-type Tab = 'guide' | 'business' | 'stores' | 'registers' | 'payment-methods' | 'invoicing' | 'tax' | 'discounts' | 'units' | 'security';
-const TABS: Tab[] = ['guide', 'business', 'stores', 'registers', 'payment-methods', 'invoicing', 'tax', 'discounts', 'units', 'security'];
+type Tab = 'guide' | 'business' | 'stores' | 'registers' | 'payment-methods' | 'invoicing' | 'tax' | 'discounts' | 'units' | 'security' | 'terminal-setup';
+const TABS: Tab[] = ['guide', 'business', 'stores', 'registers', 'payment-methods', 'invoicing', 'tax', 'discounts', 'units', 'security', 'terminal-setup'];
 const TAB_LABELS: Record<Tab, string> = {
   guide: 'Setup Guide',
   business: 'Business Information',
@@ -94,9 +98,10 @@ const TAB_LABELS: Record<Tab, string> = {
   discounts: 'Discounts & Loyalty',
   units: 'Units',
   security: 'Security',
+  'terminal-setup': 'Terminal Setup',
 };
 /** Where a divider is drawn *before* a tab, splitting the strip into guide / places / selling / system. */
-const TAB_GROUP_STARTS: Tab[] = ['stores', 'payment-methods', 'units'];
+const TAB_GROUP_STARTS: Tab[] = ['stores', 'payment-methods', 'units', 'terminal-setup'];
 
 /**
  * Slugs that used to be tabs of their own, pointed at whichever tab
@@ -126,10 +131,12 @@ const LEGACY_TAB_ALIASES: Record<string, Tab> = {
 // tab would open empty for them. loyalty.view still gates the card
 // itself, for the companies.manage holders who reach the tab.
 const TAB_PERMISSIONS: Partial<Record<Tab, string[]>> = {
-  // Visible to anyone who can reach Settings at all — it's a map of the
-  // other tabs, and it degrades per step for whatever the role can't
-  // actually read (see SetupGuideTab's own null handling).
-  guide: ['stores.view', 'registers.view', 'payment-methods.view', 'invoice-series.view', 'taxes.view', 'units.view', 'companies.manage'],
+  // Setting up the company is the company admin's job: most of its steps
+  // (business profile, tax, invoice series, policies) need companies.manage
+  // to act on, so a branch-level role like Store Admin or Store Manager
+  // would only see a checklist it can't finish. They land on the first
+  // tab they can use instead.
+  guide: ['companies.manage'],
   // Any-of view/manage, not manage alone: a role that could previously
   // only VIEW these fields (they used to sit, disabled, on the Sales
   // Invoicing tab under invoice-series.view) keeps being able to see
@@ -145,11 +152,13 @@ const TAB_PERMISSIONS: Partial<Record<Tab, string[]>> = {
  *  finish outside Settings (pricing and opening stock) — optional, so this
  *  screen still renders standalone. */
 export function SettingsScreen({ onNavigateSection }: { onNavigateSection?: (target: SetupSection) => void } = {}) {
-  const { hasPermission } = useAuth();
+  const { hasPermission, user } = useAuth();
+  // Terminal Setup is installer tooling (browser flags, kiosk printing, which till this computer is) — Dev Admin only, by role.
+  const isDevAdmin = user?.role_name === 'Dev Admin';
   // A role can hold e.g. registers.view without stores.view — the tab
   // list (and the default landing tab) has to reflect whichever of the
   // four this particular user actually has, not always start on Stores.
-  const availableTabs = TABS.filter((t) => (TAB_PERMISSIONS[t] ?? [`${t}.view`]).some((p) => hasPermission(p)));
+  const availableTabs = TABS.filter((t) => (t === 'terminal-setup' ? isDevAdmin : (TAB_PERMISSIONS[t] ?? [`${t}.view`]).some((p) => hasPermission(p))));
   const [tab, setTab] = useRouteState<Tab>(2, TABS, availableTabs[0] ?? 'stores', (t) => `/admin/settings/${t}`);
 
   // Redirect a bookmark saved before two pairs of tabs were merged, so
@@ -203,6 +212,7 @@ export function SettingsScreen({ onNavigateSection }: { onNavigateSection?: (tar
       {tab === 'units' && hasPermission('units.view') && <UnitsTab />}
       {tab === 'discounts' && <DiscountsTab />}
       {tab === 'security' && hasPermission('companies.manage') && <SecurityTab />}
+      {tab === 'terminal-setup' && isDevAdmin && <TerminalSetupTab />}
     </div>
   );
 }
@@ -1135,7 +1145,7 @@ function RegistersTab() {
                 compactOnMobile
                 value={storeFilter}
                 onChange={setStoreFilter}
-                options={[{ value: '', label: 'All Stores' }, ...stores.map((s) => ({ value: String(s.id), label: s.name }))]}
+                options={[{ value: '', label: 'All Stores' }, ...stores.map((s) => ({ value: String(s.id), label: storeLabel(s) }))]}
               />
             )}
             <InlineSelectFilter
@@ -1222,7 +1232,7 @@ function RegistersTab() {
                 helperText={fieldErrors?.store_id}
                 required
                 disabled={stores.length === 1 && form.store_id === String(stores[0].id)}
-                options={[{ value: '', label: '— Select —' }, ...stores.map((s) => ({ value: String(s.id), label: `${s.code} — ${s.name}` }))]}
+                options={[{ value: '', label: '— Select —' }, ...stores.map((s) => ({ value: String(s.id), label: storeLabel(s) }))]}
               />
             </Grid>
             <Grid size={{ xs: 12, sm: 6 }}>
@@ -2322,7 +2332,7 @@ function SecurityTab() {
             onChange={(v) => toggle('require_return_approval', v)}
           />
           <SecurityToggle
-            title="Charge to account (utang)"
+            title="Charge to account"
             detail="The goods leave unpaid, so a supervisor confirms the customer and amount. The customer's credit limit applies either way. Recommended on."
             checked={charges}
             disabled={saving}
@@ -2376,6 +2386,15 @@ function SecurityTab() {
       </Paper>
       </Grid>
 
+      {/* The one-button wipe for starting clean after testing or training.
+          Dev builds only (like the transaction reset below), and the server
+          refuses it on a production system regardless. */}
+      {import.meta.env.DEV && (isDevAdmin || user?.role_name === 'Company Admin' || user?.role_name === 'Super Admin') && (
+        <Grid size={{ xs: 12 }}>
+          <ResetAllDataCard />
+        </Grid>
+      )}
+
       {isDevAdmin && (
         <Grid size={{ xs: 12 }}>
           <ResetConfigurationCard />
@@ -2398,6 +2417,137 @@ function SecurityTab() {
         </Grid>
       )}
     </Grid>
+  );
+}
+
+/**
+ * Reset all data — every trading record, and optionally the catalog and
+ * the configuration, in one go (see FullResetService on the server for
+ * exactly what goes). Asks for the person's own password on top of the
+ * typed confirmation, because unlike the configuration reset it isn't
+ * limited to a system that hasn't traded yet.
+ */
+function ResetAllDataCard() {
+  const notify = useSnackbar();
+  const [open, setOpen] = useState(false);
+  const [catalog, setCatalog] = useState(false);
+  const [config, setConfig] = useState(false);
+  const [password, setPassword] = useState('');
+  const [typed, setTyped] = useState('');
+  const [resetting, setResetting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const PHRASE = 'RESET ALL DATA';
+
+  async function run() {
+    setResetting(true);
+    setError(null);
+    try {
+      await api.post('/dev/reset-all', { confirm: PHRASE, password, include_catalog: catalog, include_config: config });
+      notify('All data has been reset.');
+      // Hard reload: every screen is holding data that no longer exists.
+      window.location.assign(config ? '/admin/settings/guide' : '/admin/dashboard');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Reset failed');
+      setResetting(false);
+    }
+  }
+
+  const goes = [
+    'Sales, returns and refunds',
+    'Purchase orders',
+    'Customer account balances',
+    'Cash drawer sessions and X/Z readings',
+    'Stock levels and stock movements',
+    'Loyalty points history (cards back to 0)',
+    'Audit trail and Back Office chat',
+    ...(catalog ? ['Products, categories, suppliers and customers'] : []),
+    ...(config ? ['Branches, terminals, payment methods, tax rates, invoice series and all settings'] : []),
+  ];
+  const stays = [
+    'Users and roles',
+    ...(catalog ? [] : ['Products, categories, suppliers and customers']),
+    ...(config ? [] : ['Branches, terminals, payment methods, tax rates, invoice series and settings']),
+  ];
+
+  return (
+    <>
+      <Paper variant="outlined" sx={{ p: 3, borderRadius: 3, borderColor: 'error.main' }}>
+        <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', mb: 2 }}>
+          <WarningAmberOutlinedIcon color="error" />
+          <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+            Reset all data
+          </Typography>
+        </Stack>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          Start clean after testing or training. Clears every sale, return, purchase order, customer balance, drawer, reading and stock
+          level, and rewinds every invoice and Z counter — and, if you choose, the products and customers and the whole configuration too.
+          Users and roles always stay, so you can still sign in. Not available on a live system.
+        </Typography>
+        <Button
+          variant="outlined"
+          color="error"
+          onClick={() => {
+            setCatalog(false);
+            setConfig(false);
+            setPassword('');
+            setTyped('');
+            setError(null);
+            setOpen(true);
+          }}
+        >
+          Reset all data…
+        </Button>
+      </Paper>
+
+      <Modal open={open} title="Reset all data" onClose={() => !resetting && setOpen(false)} compact>
+        <Alert severity="error" sx={{ mb: 2 }}>
+          This cannot be undone. Take a database backup first if there's anything you might need.
+        </Alert>
+
+        <Stack spacing={0.5} sx={{ mb: 1.5 }}>
+          <FormControlLabel control={<Checkbox checked={catalog} onChange={(e) => setCatalog(e.target.checked)} />} label="Also delete products, categories, suppliers and customers" />
+          <FormControlLabel control={<Checkbox checked={config} onChange={(e) => setConfig(e.target.checked)} />} label="Also reset the configuration (branches, terminals, settings)" />
+        </Stack>
+
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.5, mb: 2 }}>
+          <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: (t) => `color-mix(in srgb, ${t.palette.error.main} 8%, transparent)` }}>
+            <Typography variant="caption" sx={{ fontWeight: 800, color: 'error.main', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+              Deleted
+            </Typography>
+            {goes.map((g) => (
+              <Typography key={g} variant="body2" sx={{ mt: 0.5 }}>
+                • {g}
+              </Typography>
+            ))}
+          </Box>
+          <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: 'action.hover' }}>
+            <Typography variant="caption" sx={{ fontWeight: 800, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+              Kept
+            </Typography>
+            {stays.map((g) => (
+              <Typography key={g} variant="body2" sx={{ mt: 0.5 }}>
+                • {g}
+              </Typography>
+            ))}
+          </Box>
+        </Box>
+
+        <Stack spacing={2}>
+          <TextField label="Your password" type="password" fullWidth value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+          <TextField label={`Type ${PHRASE} to confirm`} fullWidth value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
+          {error && <Alert severity="error">{error}</Alert>}
+        </Stack>
+
+        <Stack direction="row" spacing={1.5} sx={{ justifyContent: 'flex-end', mt: 3 }}>
+          <Button variant="text" onClick={() => setOpen(false)} disabled={resetting}>
+            Cancel
+          </Button>
+          <Button variant="contained" color="error" onClick={run} disabled={typed !== PHRASE || !password || resetting}>
+            {resetting ? 'Resetting…' : 'Reset all data'}
+          </Button>
+        </Stack>
+      </Modal>
+    </>
   );
 }
 
@@ -2856,6 +3006,13 @@ function TaxSettingsCards({ onRegimeSaved }: { onRegimeSaved: () => void }) {
   const notify = useSnackbar();
   const [company, setCompany] = useState<Company | null>(null);
   const [currency, setCurrency] = useState(DEFAULT_CURRENCY);
+  // Daily Z-readings: on for the Philippines (BIR), off by default for
+  // GST countries. Follows the currency's country when the currency is
+  // changed, until someone flips it by hand.
+  const [zReadings, setZReadings] = useState(true);
+  const zTouched = useRef(false);
+  // Offered when the new currency's country keeps a different clock.
+  const [moveTimezone, setMoveTimezone] = useState(true);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const { fieldErrors, formError, clearErrors, reportError } = useFormErrors();
@@ -2881,11 +3038,24 @@ function TaxSettingsCards({ onRegimeSaved }: { onRegimeSaved: () => void }) {
       .then((c) => {
         setCompany(c);
         setCurrency(c.currency || DEFAULT_CURRENCY);
+        setZReadings(Number(c.z_readings_enabled ?? 1) === 1);
       })
       .finally(() => setLoading(false));
   }, [user?.company_id]);
 
-  const dirty = company !== null && (currency !== (company.currency || DEFAULT_CURRENCY) || system !== taxSystemOf(company.tax_system));
+  const savedZ = company !== null && Number(company.z_readings_enabled ?? 1) === 1;
+  const currencyChanged = company !== null && currency !== (company.currency || DEFAULT_CURRENCY);
+  const country = countryDefaults(currency);
+  // The new country keeps a different clock than the company does now.
+  const offersTimezone = currencyChanged && company !== null && company.timezone !== country.timezone;
+  const dirty = company !== null && (currencyChanged || system !== taxSystemOf(company.tax_system) || zReadings !== savedZ);
+
+  function changeCurrency(next: string) {
+    setCurrency(next);
+    setMoveTimezone(true);
+    // A new country brings its own Z-reading rule, unless it was set by hand.
+    if (!zTouched.current) setZReadings(countryDefaults(next).zReadings);
+  }
   /**
    * Saving this particular change swaps the whole rate list underneath —
    * rates belong to one regime or the other (TaxesController::
@@ -2900,10 +3070,17 @@ function TaxSettingsCards({ onRegimeSaved }: { onRegimeSaved: () => void }) {
     setSaving(true);
     clearErrors();
     try {
-      const updated = await api.put<Company>(`/companies/${company.id}`, { currency, tax_system: system });
+      const updated = await api.put<Company>(`/companies/${company.id}`, {
+        currency,
+        tax_system: system,
+        z_readings_enabled: zReadings ? 1 : 0,
+        ...(offersTimezone && moveTimezone ? { timezone: country.timezone } : {}),
+      });
       const regimeChanged = taxSystemOf(updated.tax_system) !== taxSystemOf(company.tax_system);
       setCompany(updated);
       setCurrency(updated.currency || DEFAULT_CURRENCY);
+      setZReadings(Number(updated.z_readings_enabled ?? 1) === 1);
+      zTouched.current = false;
       // Before onRegimeSaved: the rates table reads the regime off the
       // auth user, so it has to be current by the time that remount
       // refetches, or it asks again as the system it just left.
@@ -2939,10 +3116,26 @@ function TaxSettingsCards({ onRegimeSaved }: { onRegimeSaved: () => void }) {
         <SearchableSelect
           label="Currency"
           value={currency}
-          onChange={setCurrency}
+          onChange={changeCurrency}
           fullWidth
           options={CURRENCIES.map((c) => ({ value: c.code, label: `${c.code} — ${c.name} (${c.symbol})` }))}
         />
+        {offersTimezone && (
+          <FormControlLabel
+            sx={{ mt: 1.5, alignItems: 'flex-start', '& .MuiCheckbox-root': { pt: 0.25 } }}
+            control={<Checkbox checked={moveTimezone} onChange={(e) => setMoveTimezone(e.target.checked)} />}
+            label={
+              <span>
+                <Typography component="span" variant="body2" sx={{ fontWeight: 700, display: 'block' }}>
+                  Also switch the timezone to {country.timezoneLabel}
+                </Typography>
+                <Typography component="span" variant="caption" color="text.secondary">
+                  So the business day starts at midnight there. Currently {company.timezone || 'not set'}.
+                </Typography>
+              </span>
+            }
+          />
+        )}
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5 }}>
           Amounts will read as <Box component="span" sx={{ fontWeight: 700, color: 'text.primary' }}>{sample}</Box>
         </Typography>
@@ -2997,8 +3190,9 @@ function TaxSettingsCards({ onRegimeSaved }: { onRegimeSaved: () => void }) {
             <>
               Tax is calculated exactly as before — a percentage, inclusive or exclusive — and is labelled{' '}
               <strong>GST</strong>. The Philippine BIR line indicators (V / E / Z / N) and the Vatable, VAT-Exempt and
-              Zero-Rated receipt breakdown are hidden, because they have no GST equivalent. Senior Citizen, PWD and 5%
-              BNPC discounts stay Philippine-specific and are unaffected by this setting.
+              Zero-Rated receipt breakdown are hidden, because they have no GST equivalent. The Philippine-only parts of the
+              system are hidden too: Senior Citizen, PWD and 5% BNPC discounts, the BIR Sales Book, Returns &amp; voids book
+              and SC/PWD register, and the BIR answers in the Help Center.
             </>
           ) : (
             <>
@@ -3008,6 +3202,39 @@ function TaxSettingsCards({ onRegimeSaved }: { onRegimeSaved: () => void }) {
           )}
         </Alert>
       </Paper>
+      </Grid>
+
+      <Grid size={{ xs: 12 }}>
+        <Paper variant="outlined" sx={{ p: 3, borderRadius: 3 }}>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between' }}>
+            <Box>
+              <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', mb: 0.5 }}>
+                <EventAvailableOutlinedIcon color="primary" />
+                <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+                  Daily Z-readings (end of day)
+                </Typography>
+              </Stack>
+              <Typography variant="body2" color="text.secondary">
+                {zReadings
+                  ? 'On: closing a terminal offers to take its Z-reading, and a missed one is flagged the next morning and on the Dashboard. Required by the BIR in the Philippines.'
+                  : 'Off: no end-of-day Z prompt and no missing-Z warnings. X/Z readings can still be taken any time from Cash Drawers → X/Z Readings.'}
+              </Typography>
+              {system === 'vat' && !zReadings && (
+                <Typography variant="caption" color="warning.main" sx={{ display: 'block', mt: 0.75, fontWeight: 700 }}>
+                  Philippine stores need a Z-reading every business day — only turn this off if you take them some other way.
+                </Typography>
+              )}
+            </Box>
+            <Switch
+              checked={zReadings}
+              onChange={(e) => {
+                zTouched.current = true;
+                setZReadings(e.target.checked);
+              }}
+              slotProps={{ input: { 'aria-label': 'Daily Z-readings' } }}
+            />
+          </Stack>
+        </Paper>
       </Grid>
 
       {switchesRegime && (

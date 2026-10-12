@@ -27,6 +27,29 @@ import Box from '@mui/material/Box';
  * existed anywhere in this app, leaving the three fields that print at
  * the top of every BIR receipt with no way to set them at all.
  */
+/** "(UTC+08:00) Asia/Manila" — every zone the browser knows, labelled with its current offset. */
+function timezoneOptions(): { value: string; label: string }[] {
+  let zones: string[] = [];
+  try {
+    zones = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone') ?? [];
+  } catch {
+    zones = [];
+  }
+  if (!zones.includes('Asia/Manila')) zones = ['Asia/Manila', ...zones];
+  const offsetOf = (zone: string) => {
+    try {
+      const part = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName');
+      return part?.value.replace('GMT', 'UTC') || 'UTC';
+    } catch {
+      return 'UTC';
+    }
+  };
+  return zones.map((z) => {
+    const off = offsetOf(z);
+    return { value: z, label: `(${off === 'UTC' ? 'UTC+00:00' : off}) ${z.replace(/_/g, ' ')}` };
+  });
+}
+
 export function BusinessInformationTab() {
   const { user, hasPermission } = useAuth();
   const canManageCompany = hasPermission('companies.manage');
@@ -39,7 +62,8 @@ export function BusinessInformationTab() {
     api.get<Company>(`/companies/${user.company_id}`).then(setCompany);
   }, [user]);
 
-  const [profile, setProfile] = useState({ legal_name: '', tax_id: '', is_vat_registered: '0', vat_registration_number: '' });
+  const [profile, setProfile] = useState({ legal_name: '', tax_id: '', is_vat_registered: '0', vat_registration_number: '', timezone: 'Asia/Manila' });
+  const [zones] = useState(timezoneOptions);
   const [profileSaving, setProfileSaving] = useState(false);
   const {
     fieldErrors: profileErrors,
@@ -69,6 +93,7 @@ export function BusinessInformationTab() {
       tax_id: company.tax_id ?? '',
       is_vat_registered: Number(company.is_vat_registered) === 1 ? '1' : '0',
       vat_registration_number: company.vat_registration_number ?? '',
+      timezone: company.timezone || 'Asia/Manila',
     });
   }, [company]);
 
@@ -84,6 +109,7 @@ export function BusinessInformationTab() {
         // Cleared alongside the flag: a VAT number left behind on a
         // business that has since deregistered would keep printing.
         vat_registration_number: profile.is_vat_registered === '1' ? profile.vat_registration_number || null : null,
+        timezone: profile.timezone,
       });
       setCompany(updated);
       notify('Business profile updated');
@@ -211,6 +237,25 @@ export function BusinessInformationTab() {
               error={!!profileErrors?.vat_registration_number}
               helperText={profileErrors?.vat_registration_number ?? 'Leave blank if not VAT registered.'}
               disabled={!canManageCompany || profile.is_vat_registered !== '1'}
+            />
+          </Grid>
+
+          <Grid size={{ xs: 12, sm: 6 }}>
+            <SearchableSelect
+              label="Timezone"
+              value={profile.timezone}
+              onChange={(v) => {
+                setProfile({ ...profile, timezone: v });
+                clearProfileField('timezone');
+              }}
+              options={zones}
+              fullWidth
+              error={!!profileErrors?.timezone}
+              helperText={
+                profileErrors?.timezone ??
+                'Sets when your business day starts and ends: the time on every sale, the dashboard\'s "today", reports and Z-readings.'
+              }
+              disabled={!canManageCompany}
             />
           </Grid>
 

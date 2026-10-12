@@ -469,7 +469,12 @@ final class SaleCheckoutFlowTest extends CIUnitTestCase
         $this->assertEqualsWithDelta(20.0, (float) $inventory->quantity, 0.0001);
     }
 
-    public function testInsufficientStockIsRejected(): void
+    /**
+     * Stock is never a reason to refuse a sale — the goods are physically
+     * at the counter, so it's the count that's wrong. The sale goes
+     * through and the branch's stock goes negative for someone to correct.
+     */
+    public function testSellingMoreThanIsInStockIsAllowedAndStockGoesNegative(): void
     {
         $response = $this->withHeaders(['Authorization' => 'Bearer ' . $this->token])
             ->withBodyFormat('json')
@@ -485,8 +490,10 @@ final class SaleCheckoutFlowTest extends CIUnitTestCase
                 ],
             ]);
 
-        $response->assertStatus(422);
-        $this->assertSame(0, model(SaleModel::class)->where('company_id', $this->companyId)->countAllResults());
+        $response->assertStatus(201);
+        $this->assertSame(1, model(SaleModel::class)->where('company_id', $this->companyId)->countAllResults());
+        $stock = model(InventoryModel::class)->where(['product_id' => $this->productId, 'store_id' => $this->storeId])->first();
+        $this->assertEquals(20 - 999, (float) $stock->quantity);
     }
 
     public function testCustomItemWithNoProductIdChecksOutSuccessfully(): void

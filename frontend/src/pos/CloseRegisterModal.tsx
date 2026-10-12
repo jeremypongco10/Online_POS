@@ -13,8 +13,12 @@ import Button from '@mui/material/Button';
 import Alert from '@mui/material/Alert';
 import CircularProgress from '@mui/material/CircularProgress';
 import CloseIcon from '@mui/icons-material/Close';
+import FormControlLabel from '@mui/material/FormControlLabel';
+import Checkbox from '@mui/material/Checkbox';
+import { useAuth } from '../auth/AuthContext';
+import { ZSlipDialog } from './ZSlipDialog';
 import { api, ApiError } from '../api/client';
-import type { CashSession, CashSessionSummary } from '../api/types';
+import type { CashSession, CashSessionSummary, ZReading } from '../api/types';
 import { formatMoney, posRaisedButtonSx } from './format';
 import { PopTransition } from '../PopTransition';
 
@@ -30,6 +34,15 @@ export function CloseRegisterModal({ session, onClosed, onCancel }: Props) {
   const [actualCash, setActualCash] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // End of day: whoever may issue Z-readings closes the terminal's day in
+  // the same step. Ticked by default — closing the last drawer at night is
+  // exactly when the Z belongs, and forgetting it is the usual way one goes
+  // missing. A cashier without reading rights only closes the drawer.
+  const { user, hasPermission } = useAuth();
+  const canZ = hasPermission('readings.manage') && user?.z_readings_enabled !== false;
+  const [takeZ, setTakeZ] = useState(true);
+  const [zReading, setZReading] = useState<ZReading | null>(null);
+  const [zNote, setZNote] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     api.get<CashSessionSummary>(`/cash-sessions/${session.id}/summary`).then(setSummary);
@@ -43,9 +56,27 @@ export function CloseRegisterModal({ session, onClosed, onCancel }: Props) {
     setError(null);
     try {
       await api.post(`/cash-sessions/${session.id}/close`, { closing_balance: actual });
-      onClosed();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to close POS terminal');
+      setSubmitting(false);
+      return;
+    }
+    if (!canZ || !takeZ) {
+      setSubmitting(false);
+      onClosed();
+      return;
+    }
+    // The drawer is closed either way; a Z that fails here can still be
+    // taken from Back Office → Cash Drawers → X/Z Readings.
+    try {
+      const z = await api.post<ZReading>('/readings/z', { register_id: session.register_id });
+      setZNote(`Drawer closed${difference !== 0 ? ` (${difference > 0 ? 'over' : 'short'} ${formatMoney(Math.abs(difference))})` : ''}.`);
+      setZReading(z);
+    } catch (err) {
+      setError(
+        `The drawer is closed, but the Z-reading wasn't taken: ${err instanceof ApiError ? err.message : 'something went wrong'}. Take it from Back Office → Cash Drawers → X/Z Readings.`
+      );
+      setTimeout(onClosed, 6000);
     } finally {
       setSubmitting(false);
     }
@@ -94,7 +125,7 @@ export function CloseRegisterModal({ session, onClosed, onCancel }: Props) {
             </Stack>
             {(summary.collections_total ?? 0) > 0 && (
               <Stack direction="row" sx={{ justifyContent: 'space-between', py: 0.5 }}>
-                <Typography variant="body2">Utang Collected</Typography>
+                <Typography variant="body2">Account Payments</Typography>
                 <Typography variant="body2">{formatMoney(summary.collections_total ?? 0)}</Typography>
               </Stack>
             )}
@@ -174,6 +205,23 @@ export function CloseRegisterModal({ session, onClosed, onCancel }: Props) {
               </Typography>
             </Stack>
 
+            {canZ && (
+              <FormControlLabel
+                sx={{ mt: 0.5, alignItems: 'flex-start', '& .MuiCheckbox-root': { pt: 0.25 } }}
+                control={<Checkbox checked={takeZ} onChange={(e) => setTakeZ(e.target.checked)} />}
+                label={
+                  <span>
+                    <Typography component="span" variant="body2" sx={{ fontWeight: 700, display: 'block' }}>
+                      Also take the Z-reading (end of day)
+                    </Typography>
+                    <Typography component="span" variant="caption" color="text.secondary">
+                      Closes this terminal's business day for BIR. Untick if the terminal opens again later today.
+                    </Typography>
+                  </span>
+                }
+              />
+            )}
+
             {error && <Alert severity="error">{error}</Alert>}
           </Stack>
         )}
@@ -189,10 +237,11 @@ export function CloseRegisterModal({ session, onClosed, onCancel }: Props) {
             disabled={submitting || actualCash === ''}
             sx={(theme) => posRaisedButtonSx(theme.palette.primary.main)}
           >
-            {submitting ? 'Closing…' : 'Close POS Terminal'}
+            {submitting ? 'Closing…' : canZ && takeZ ? 'Close and take Z-reading' : 'Close POS Terminal'}
           </Button>
         </DialogActions>
       )}
+      <ZSlipDialog reading={zReading} note={zNote} onDone={onClosed} />
     </Dialog>
   );
 }

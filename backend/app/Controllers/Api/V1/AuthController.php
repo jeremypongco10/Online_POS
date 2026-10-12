@@ -3,6 +3,7 @@
 namespace App\Controllers\Api\V1;
 
 use App\Controllers\BaseApiController;
+use App\Libraries\CompanyClock;
 use App\Models\CompanyModel;
 use App\Models\RevokedTokenModel;
 use App\Models\RoleModel;
@@ -29,6 +30,13 @@ class AuthController extends BaseApiController
         $userModel = model(UserModel::class);
         $user = $userModel->findByIdentifier($payload['identifier']);
         $authConfig = config(AuthConfig::class);
+
+        // On the company's clock before anything below compares or stamps
+        // a time (lockout, last login, the single-session stamp) — the
+        // same clock JwtAuthFilter reads those stamps back with.
+        if ($user) {
+            CompanyClock::apply((int) $user->company_id);
+        }
 
         // Both checked before verifying the password — neither depends on
         // what was submitted, so checking them first means a locked or
@@ -149,6 +157,9 @@ class AuthController extends BaseApiController
         if (! $user || ! (bool) $user->is_active) {
             return $this->unauthorized('Account is no longer active');
         }
+
+        // The stamps compared below were written on the company's clock.
+        CompanyClock::apply((int) $user->company_id);
 
         // This endpoint is public — it takes the refresh token in the body
         // rather than passing through JwtAuthFilter — so the filter's
@@ -339,11 +350,18 @@ class AuthController extends BaseApiController
         $company = $user->company_id !== null ? model(CompanyModel::class)->find((int) $user->company_id) : null;
         $user->currency = $company->currency ?? 'PHP';
         $user->tax_system = $company->tax_system ?? 'vat';
+        // The company's clock — the frontend works out "today" (report date
+        // presets, the dashboard) on it, not on the computer's own clock,
+        // which may be in another timezone entirely.
+        $user->timezone = \App\Libraries\CompanyClock::isValid($company->timezone ?? null) ? $company->timezone : \App\Libraries\CompanyClock::DEFAULT;
         $user->pos_lock_idle_minutes = (int) ($company->pos_lock_idle_minutes ?? 0);
         // Lets the POS and Customers screen hide every loyalty-related UI
         // element outright, without a second request, the same way
         // pos_lock_idle_minutes above already rides the auth payload.
         $user->loyalty_enabled = (int) ($company->loyalty_enabled ?? 1) === 1;
+        // Whether end-of-day Z-readings are expected (BIR, Philippines) —
+        // drives the POS's close-and-Z option and the missing-Z warnings.
+        $user->z_readings_enabled = (int) ($company->z_readings_enabled ?? 1) === 1;
     }
 
     private function tokenResponse(object $user)

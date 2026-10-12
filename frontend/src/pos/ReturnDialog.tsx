@@ -193,7 +193,7 @@ export function ReturnDialog({ open, onClose, cashSessionId, storeId, paymentMet
 
   async function pick(found: FoundSale) {
     if (loadingId !== null) return;
-    if (storeId !== null && Number(found.store_id) !== storeId) {
+    if (storeId !== null && Number(found.store_id) !== Number(storeId)) {
       setError(`${found.invoice_number} was sold at another branch. Return it at that branch.`);
       return;
     }

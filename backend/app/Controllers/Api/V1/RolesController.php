@@ -2,6 +2,7 @@
 
 namespace App\Controllers\Api\V1;
 
+use App\Libraries\RoleLevels;
 use App\Controllers\Api\BaseCrudController;
 use App\Models\PermissionModel;
 use App\Models\RoleModel;
@@ -32,6 +33,12 @@ class RolesController extends BaseCrudController
 
         if ($this->callerRoleName() !== 'Dev Admin') {
             $query->where('name !=', 'Dev Admin');
+        }
+        // Roles above the caller's own level stay out of view as well —
+        // a Store Admin doesn't see Company Admin or Super Admin here.
+        $above = RoleLevels::namesAboveCaller();
+        if ($above !== []) {
+            $query->whereNotIn('name', $above);
         }
 
         return $query;

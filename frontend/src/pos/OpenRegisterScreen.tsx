@@ -7,10 +7,12 @@ import Button from '@mui/material/Button';
 import CircularProgress from '@mui/material/CircularProgress';
 import Typography from '@mui/material/Typography';
 import Alert from '@mui/material/Alert';
-import { api } from '../api/client';
-import type { CashSession, OpeningFloatMode } from '../api/types';
+import { api, ApiError } from '../api/client';
+import type { CashSession, OpeningFloatMode, ZReading, ZStatus } from '../api/types';
+import { useAuth } from '../auth/AuthContext';
+import { ZSlipDialog } from './ZSlipDialog';
 import { useFormErrors } from '../admin/useFormErrors';
-import { currencySymbol } from '../regional';
+import { currencySymbol, companyDaysAgo } from '../regional';
 import { formatMoney, posRaisedButtonSx } from './format';
 
 interface Props {
@@ -53,6 +55,65 @@ export function OpenRegisterScreen({ registerId, registerName, openingFloatMode,
   const mode = openingFloatMode && defaultOpeningFloat ? openingFloatMode : 'manual';
   const symbol = currencySymbol(currency);
 
+  // Start of day: did the last business day on this terminal get its Z?
+  // Warns, never blocks — a store must always be able to start selling.
+  const { hasPermission } = useAuth();
+  const canZ = hasPermission('readings.manage');
+  const [zStatus, setZStatus] = useState<ZStatus | null>(null);
+  const [zChecked, setZChecked] = useState(false);
+  const [takingZ, setTakingZ] = useState(false);
+  const [zError, setZError] = useState<string | null>(null);
+  const [zReading, setZReading] = useState<ZReading | null>(null);
+  useEffect(() => {
+    api
+      .get<ZStatus>(`/readings/status?register_id=${registerId}`)
+      .then(setZStatus)
+      .catch(() => setZStatus(null))
+      .finally(() => setZChecked(true));
+  }, [registerId]);
+  const missingZ = !!zStatus && zStatus.unreported_count > 0;
+
+  async function takeMissingZ() {
+    setTakingZ(true);
+    setZError(null);
+    try {
+      setZReading(await api.post<ZReading>('/readings/z', { register_id: registerId }));
+      setZStatus((s) => (s ? { ...s, unreported_count: 0 } : s));
+    } catch (err) {
+      setZError(err instanceof ApiError ? err.message : 'Could not take the Z-reading');
+    } finally {
+      setTakingZ(false);
+    }
+  }
+
+  const zWarning = missingZ && zStatus && (
+    <Alert severity="warning" sx={{ mb: 2.5, textAlign: 'left' }}>
+      <Typography variant="body2" sx={{ fontWeight: 700 }}>
+        {zStatus.days > 1 ? 'Earlier days were' : `${dayLabel(zStatus.unreported_to)} was`} not closed with a Z-reading
+      </Typography>
+      <Typography variant="body2">
+        {zStatus.unreported_count} sale{zStatus.unreported_count === 1 ? '' : 's'}
+        {zStatus.days > 1 ? ` from ${dayLabel(zStatus.unreported_from)} to ${dayLabel(zStatus.unreported_to)}` : ''} on this terminal aren't covered
+        by a Z yet.
+      </Typography>
+      {canZ ? (
+        <Button size="small" variant="contained" color="warning" disabled={takingZ} onClick={() => void takeMissingZ()} sx={{ mt: 1 }}>
+          {takingZ ? 'Taking Z-reading…' : 'Take the Z-reading now'}
+        </Button>
+      ) : (
+        <Typography variant="caption" sx={{ display: 'block', mt: 0.5 }}>
+          Ask a supervisor to take it before you start. You can still open the terminal.
+        </Typography>
+      )}
+      {zError && (
+        <Typography variant="caption" color="error" sx={{ display: 'block', mt: 0.5 }}>
+          {zError}
+        </Typography>
+      )}
+    </Alert>
+  );
+  const zSlip = <ZSlipDialog reading={zReading} note="The missed Z-reading is done. You can open the terminal now." onDone={() => setZReading(null)} />;
+
   async function open(balance?: number) {
     setSubmitting(true);
     clearErrors();
@@ -91,16 +152,17 @@ export function OpenRegisterScreen({ registerId, registerName, openingFloatMode,
   // against the same register before the first one's state update lands.
   const firedRef = useRef(false);
   useEffect(() => {
-    if (mode !== 'fixed' || firedRef.current) return;
+    if (mode !== 'fixed' || firedRef.current || !zChecked || missingZ) return;
     firedRef.current = true;
     void open(undefined);
     // open() is stable enough for this (it only closes over props/setters
     // that don't need to retrigger this), and including it would refire
     // on every render that redefines it — i.e. every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode]);
+  }, [mode, zChecked, missingZ]);
 
-  if (mode === 'fixed' && !autoOpenFailed) {
+  // A fixed-float terminal with a missed Z shows the confirm screen (with the warning) instead of opening straight past it.
+  if (mode === 'fixed' && !autoOpenFailed && !missingZ) {
     return (
       <CenteredCard>
         <Stack spacing={2} sx={{ alignItems: 'center', textAlign: 'center' }}>
@@ -119,15 +181,17 @@ export function OpenRegisterScreen({ registerId, registerName, openingFloatMode,
     );
   }
 
-  if (mode === 'fixed_confirm' && !autoOpenFailed) {
+  if ((mode === 'fixed_confirm' || mode === 'fixed') && !autoOpenFailed) {
     return (
       <CenteredCard>
+        {zSlip}
         <Typography variant="h5" sx={{ fontWeight: 700, letterSpacing: '-0.01em' }} gutterBottom>
           Open POS Terminal
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
           {registerName} has no open cash session.
         </Typography>
+        {zWarning}
         <Stack spacing={2.5}>
           {/* Read-only by design, not a pre-filled TextField — this mode
               exists specifically so nothing here is typed or edited; a
@@ -167,6 +231,7 @@ export function OpenRegisterScreen({ registerId, registerName, openingFloatMode,
   // 'manual' mode, and the fallback for a failed auto-open above.
   return (
     <CenteredCard formProps={{ onSubmit: handleManualSubmit }}>
+      {zSlip}
       <Typography variant="h5" sx={{ fontWeight: 700, letterSpacing: '-0.01em' }} gutterBottom>
         Open POS Terminal
       </Typography>
@@ -175,6 +240,7 @@ export function OpenRegisterScreen({ registerId, registerName, openingFloatMode,
           ? `${registerName} couldn't be opened automatically — count the drawer and enter the opening cash instead.`
           : `${registerName} has no open cash session. Count the drawer and enter the opening cash to start selling.`}
       </Typography>
+      {zWarning}
       <Stack spacing={2.5}>
         <TextField
           label="Opening Cash"
@@ -207,6 +273,13 @@ export function OpenRegisterScreen({ registerId, registerName, openingFloatMode,
   );
 }
 
+/** "Yesterday", or the date for anything older. */
+function dayLabel(dateTime: string | null): string {
+  if (!dateTime) return 'An earlier day';
+  const day = dateTime.slice(0, 10);
+  return day === companyDaysAgo(1) ? 'Yesterday' : day;
+}
+
 /**
  * The shared full-screen card shell every state above renders inside —
  * pulled out once a third and fourth state (the spinner, the confirm
@@ -234,7 +307,7 @@ function CenteredCard({ children, formProps }: { children: ReactNode; formProps?
         onSubmit={formProps?.onSubmit}
         elevation={0}
         sx={{
-          width: 360,
+          width: { xs: 'calc(100vw - 32px)', sm: 400 },
           p: 4.5,
           borderRadius: 1,
           border: '1px solid',

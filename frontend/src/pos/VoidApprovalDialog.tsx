@@ -17,7 +17,7 @@ import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined';
 import PersonOutlineIcon from '@mui/icons-material/PersonOutlineOutlined';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import { api, ApiError } from '../api/client';
-import type { CartLine } from './posTypes';
+import type { CancelledCartDetail, CartLine } from './posTypes';
 import { calculateLine } from './posTypes';
 import { formatMoney, formatQuantity, posRaisedButtonSx } from './format';
 
@@ -36,7 +36,7 @@ import { formatMoney, formatQuantity, posRaisedButtonSx } from './format';
  */
 export type VoidSubject =
   | { kind: 'item'; line: CartLine; voidQuantity?: number }
-  | { kind: 'cart'; itemCount: number; amount: number };
+  | { kind: 'cart'; itemCount: number; amount: number; detail?: CancelledCartDetail };
 
 interface Props {
   subject: VoidSubject | null;
@@ -140,7 +140,7 @@ export function VoidApprovalDialog({ subject, requireApproval, storeId, onClose,
           ...(needsReason && { reason: resolvedReason }),
           ...(subject.kind === 'item'
             ? { product_name: subject.line.product.name, quantity: voidQuantity, amount: voidAmount }
-            : { item_count: subject.itemCount, amount: subject.amount }),
+            : { item_count: subject.itemCount, amount: subject.amount, store_id: storeId ?? undefined, ...subject.detail }),
         });
         onApproved('');
         return;
@@ -174,6 +174,7 @@ export function VoidApprovalDialog({ subject, requireApproval, storeId, onClose,
                 item_count: subject.itemCount,
                 amount: subject.amount,
                 store_id: storeId ?? undefined,
+                ...subject.detail,
               },
               { suppressUnauthorizedHandler: true }
             );

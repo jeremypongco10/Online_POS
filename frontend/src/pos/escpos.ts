@@ -111,31 +111,28 @@ export class EscPosBuilder {
     return this.line(char.repeat(RECEIPT_WIDTH));
   }
 
-  /** Left-aligned label, right-aligned value, padded to fill the line — the plain-text equivalent of ReceiptModal's `<Stack direction="row" justifyContent="space-between">` rows. Truncates the label rather than the value: a value that gets cut off is silently wrong money, a label that gets cut off is still readable. */
+  /**
+   * Left-aligned label, right-aligned value, padded to fill the line — the
+   * plain-text equivalent of ReceiptModal's `<Stack direction="row"
+   * justifyContent="space-between">` rows. When both don't fit on one line
+   * (a long customer name, a long item's "qty x price"), the label goes on
+   * its own line(s), wrapped at word breaks, and the value right-aligned on
+   * the next — nothing is cut off, least of all an amount.
+   */
   twoCol(left: string, right: string): this {
     const l = sanitizeForPrinter(left);
     const r = sanitizeForPrinter(right);
-    const space = RECEIPT_WIDTH - r.length;
-    const truncatedLeft = l.length > space ? l.slice(0, Math.max(0, space - 1)) : l;
-    return this.line(truncatedLeft.padEnd(Math.max(0, space)) + r);
+    if (l.length + 1 + r.length <= RECEIPT_WIDTH) {
+      return this.line(l.padEnd(RECEIPT_WIDTH - r.length) + r);
+    }
+    this.wrapped(l);
+    for (const part of wrapWords(r)) this.line(part.padStart(RECEIPT_WIDTH));
+    return this;
   }
 
-  /** Wraps long free text (a footer note, an address) to the printer's column width, since nothing else here wraps automatically the way a browser reflows text. */
+  /** Wraps long free text (a footer note, an address, an item name) to the printer's column width, since nothing else here wraps automatically the way a browser reflows text. */
   wrapped(text: string): this {
-    for (const paragraph of sanitizeForPrinter(text).split('\n')) {
-      const words = paragraph.split(' ');
-      let current = '';
-      for (const word of words) {
-        const next = current ? `${current} ${word}` : word;
-        if (next.length > RECEIPT_WIDTH) {
-          if (current) this.line(current);
-          current = word;
-        } else {
-          current = next;
-        }
-      }
-      this.line(current);
-    }
+    for (const part of wrapWords(sanitizeForPrinter(text))) this.line(part);
     return this;
   }
 
@@ -160,3 +157,35 @@ export class EscPosBuilder {
 
 /** Standard column count for a 58mm printer at the default Font A (12x24, 384 dots/line) — every receipt formatter in receiptEscPos.ts lays out against this. */
 export const RECEIPT_WIDTH = 32;
+
+/**
+ * Splits text into lines of at most RECEIPT_WIDTH characters at word
+ * breaks; a single word longer than a line (a long code) is cut into
+ * line-sized pieces rather than overflowing. Paragraphs ("\n") are kept.
+ */
+function wrapWords(text: string): string[] {
+  const out: string[] = [];
+  for (const paragraph of text.split('\n')) {
+    let current = '';
+    for (const raw of paragraph.split(' ')) {
+      let word = raw;
+      while (word.length > RECEIPT_WIDTH) {
+        if (current) {
+          out.push(current);
+          current = '';
+        }
+        out.push(word.slice(0, RECEIPT_WIDTH));
+        word = word.slice(RECEIPT_WIDTH);
+      }
+      const next = current ? `${current} ${word}` : word;
+      if (next.length > RECEIPT_WIDTH) {
+        out.push(current);
+        current = word;
+      } else {
+        current = next;
+      }
+    }
+    out.push(current);
+  }
+  return out;
+}

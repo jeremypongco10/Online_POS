@@ -110,6 +110,18 @@ async function requestEnvelope<T>(
         return requestEnvelope<T>(method, path, body, false, options);
       }
     }
+    // Missing a permission: the token carries the role's permissions as
+    // they were at sign-in, so a role an admin has just fixed in Team →
+    // Roles would keep being refused until the user signed out. Refreshing
+    // reissues the token from the role as it is now — try that once, then
+    // replay. Only for PermissionFilter's refusal, not other 403s (a store
+    // the user isn't assigned to stays refused without a pointless refresh).
+    if (res.status === 403 && retry && refreshToken && /permission/i.test(envelope.message ?? '')) {
+      const refreshed = await tryRefresh();
+      if (refreshed) {
+        return requestEnvelope<T>(method, path, body, false, options);
+      }
+    }
     if (res.status === 401 && !options?.suppressUnauthorizedHandler) {
       setTokens(null, null);
       onUnauthorized?.();

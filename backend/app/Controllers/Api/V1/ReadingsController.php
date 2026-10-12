@@ -3,6 +3,7 @@
 namespace App\Controllers\Api\V1;
 
 use App\Controllers\BaseApiController;
+use App\Libraries\ZReadingStatus;
 use App\Models\RegisterModel;
 use App\Models\StoreModel;
 use App\Models\ZReadingModel;
@@ -51,6 +52,57 @@ class ReadingsController extends BaseApiController
     }
 
     /** Where this terminal's next reading starts: the moment the last Z stopped. */
+    /**
+     * The day a Z belongs to: the day of the last sale it covers. A Z taken
+     * the next morning for last night's sales is that night's Z, not
+     * today's. With no sales in the period it's simply today.
+     */
+    private function businessDate(int $registerId, string $from, string $to): string
+    {
+        $last = Database::connect()->table('sales')
+            ->selectMax('sale_date', 'last_sale')
+            ->where('register_id', $registerId)
+            ->where('is_training', 0)
+            ->where('sale_date >', $from)
+            ->where('sale_date <=', $to)
+            ->get()->getRow();
+
+        return $last->last_sale ? substr((string) $last->last_sale, 0, 10) : date('Y-m-d');
+    }
+
+    /**
+     * GET /api/v1/readings/status?register_id= — has this terminal had its
+     * Z? What the POS checks when a drawer is opened, so a missed end of
+     * day is caught the next morning.
+     */
+    public function status(): ResponseInterface
+    {
+        $registerId = (int) ($this->request->getGet('register_id') ?? 0);
+        if (! $this->accessibleRegister($registerId)) {
+            return $this->notFound('Register not found');
+        }
+
+        return $this->ok((new ZReadingStatus())->forRegister($registerId));
+    }
+
+    /** GET /api/v1/readings/missing — every terminal the caller can see that is missing a Z-reading. */
+    public function missing(): ResponseInterface
+    {
+        return $this->ok((new ZReadingStatus())->missing($this->accessibleRegisterIds()));
+    }
+
+    /** @return int[] */
+    private function accessibleRegisterIds(): array
+    {
+        $auth = Services::authContext();
+        $storeIds = array_map('intval', model(StoreModel::class)->where('company_id', $auth->companyId)->findColumn('id') ?: []);
+        if ($auth->allowedStoreIds !== null) {
+            $storeIds = array_values(array_intersect($storeIds, $auth->allowedStoreIds));
+        }
+
+        return array_map('intval', model(RegisterModel::class)->whereIn('store_id', $storeIds ?: [0])->findColumn('id') ?: []);
+    }
+
     private function periodStart(int $registerId): string
     {
         $last = model(ZReadingModel::class)
@@ -145,6 +197,15 @@ class ReadingsController extends BaseApiController
             return $this->notFound('Register not found');
         }
 
+        // A Z closes the terminal's day. Taken while a drawer is still open
+        // there, every sale rung up after it would fall into tomorrow's Z.
+        $open = (new ZReadingStatus())->forRegister($registerId)['open_session'];
+        if ($open !== null) {
+            $by = $open->cashier_name ? " (opened by {$open->cashier_name})" : '';
+
+            return $this->apiFail("Close the drawer on this terminal first{$by}, then take the Z-reading.", 422);
+        }
+
         $db = Database::connect();
         $db->transStart();
 
@@ -167,7 +228,7 @@ class ReadingsController extends BaseApiController
             'register_id' => $registerId,
             'z_counter' => $zCounter,
             'reset_counter' => (int) $locked->reset_counter,
-            'business_date' => date('Y-m-d'),
+            'business_date' => $this->businessDate($registerId, $from, $to),
             'covers_from' => $from,
             'covers_to' => $to,
             'min_no' => $store->min_no ?? null,

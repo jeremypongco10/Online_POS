@@ -2,6 +2,7 @@
 
 namespace App\Filters;
 
+use App\Libraries\CompanyClock;
 use App\Models\RevokedTokenModel;
 use App\Models\UserModel;
 use App\Models\UserStoreModel;
@@ -46,6 +47,11 @@ class JwtAuthFilter implements FilterInterface
         if (! $user || ! (bool) $user->is_active) {
             return $this->unauthorized('Account is no longer active');
         }
+
+        // Everything from here runs on the company's clock: its "today",
+        // its business dates, the time stamped on every sale — and the two
+        // checks just below, whose stamps were written on that clock.
+        CompanyClock::apply((int) $claims->company_id);
 
         // A password reset invalidates every token issued before it,
         // without needing to enumerate/revoke each one individually.

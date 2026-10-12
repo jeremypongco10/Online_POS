@@ -24,30 +24,17 @@ export function ProductCardSkeleton() {
   return (
     <Card
       variant="outlined"
-      // Same radius/flat surface/height as ProductCard, so the swap to
-      // real content is invisible rather than a re-layout.
-      sx={{
-        borderRadius: 3,
-        boxShadow: 'none',
-        height: '100%',
-        overflow: 'hidden',
-        display: 'flex',
-        flexDirection: 'column',
-        bgcolor: '#fff',
-      }}
+      // Same shape as ProductCard — picture on top, name, then price and the
+      // add button — so the swap to real content doesn't re-layout.
+      sx={{ borderRadius: '14px', boxShadow: 'none', height: '100%', overflow: 'hidden', display: 'flex', flexDirection: 'column', gap: 1, p: 1, bgcolor: 'background.paper' }}
     >
-      <Box sx={{ flex: 1, minHeight: 48, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <Skeleton animation="wave" variant="circular" width={40} height={40} />
-      </Box>
-      <Box sx={{ px: 1.75, py: 1.5, flexShrink: 0 }}>
-        {/* Two name lines then the stock/price row — the exact block
-            ProductCard renders, so the placeholder occupies the same
-            198px row the grid reserves for a real tile. */}
-        <Skeleton animation="wave" variant="text" width="92%" sx={{ fontSize: 14.5 }} />
-        <Skeleton animation="wave" variant="text" width="60%" sx={{ fontSize: 14.5 }} />
-        <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', mt: 0.5, gap: 0.5 }}>
-          <Skeleton animation="wave" variant="text" width={44} sx={{ fontSize: 11.5 }} />
-          <Skeleton animation="wave" variant="rounded" width={56} height={13} />
+      <Skeleton animation="wave" variant="rounded" sx={{ flex: 1, minHeight: 64, height: 'auto', borderRadius: '12px' }} />
+      <Box sx={{ px: 0.5, flexShrink: 0 }}>
+        <Skeleton animation="wave" variant="text" width="92%" sx={{ fontSize: 13.5 }} />
+        <Skeleton animation="wave" variant="text" width="60%" sx={{ fontSize: 13.5 }} />
+        <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', mt: 0.75, minHeight: 32 }}>
+          <Skeleton animation="wave" variant="text" width={56} sx={{ fontSize: 16.5 }} />
+          <Skeleton animation="wave" variant="rounded" width={32} height={32} sx={{ borderRadius: '10px' }} />
         </Stack>
       </Box>
     </Card>

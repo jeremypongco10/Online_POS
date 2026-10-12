@@ -15,10 +15,14 @@ import Alert from '@mui/material/Alert';
 import IconButton from '@mui/material/IconButton';
 import Tooltip from '@mui/material/Tooltip';
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
+import { storeLabel } from '../storeLabel';
 
 interface Props {
   open: boolean;
+  /** Branches this user works at — stock can only leave one of these. */
   stores: Store[];
+  /** Every branch stock can be sent to. Defaults to `stores`. */
+  destinations?: Pick<Store, 'id' | 'name' | 'code'>[];
   initialFromStoreId: string;
   initialProduct?: InventoryStockRow | null;
   onClose: () => void;
@@ -52,7 +56,10 @@ function BranchCard({ title, name, before, after }: { title: string; name: strin
   );
 }
 
-export function TransferStockDialog({ open, stores, initialFromStoreId, initialProduct, onClose, onDone }: Props) {
+export function TransferStockDialog({ open, stores, destinations, initialFromStoreId, initialProduct, onClose, onDone }: Props) {
+  const targets = destinations && destinations.length ? destinations : stores;
+  // Another branch's stock is only shown when this user works there too.
+  const mine = (id: string) => stores.some((s) => String(s.id) === id);
   const [fromId, setFromId] = useState(initialFromStoreId);
   const [toId, setToId] = useState('');
   const [product, setProduct] = useState<InventoryStockRow | null>(null);
@@ -66,8 +73,9 @@ export function TransferStockDialog({ open, stores, initialFromStoreId, initialP
   useEffect(() => {
     if (!open) return;
     setFromId(initialFromStoreId);
-    // Most chains move stock between two branches — suggest the other one.
-    setToId(stores.length === 2 ? String(stores.find((s) => String(s.id) !== initialFromStoreId)?.id ?? '') : '');
+    // With only one other branch to send to, suggest it.
+    const others = targets.filter((s) => String(s.id) !== initialFromStoreId);
+    setToId(others.length === 1 ? String(others[0].id) : '');
     setProduct(initialProduct ?? null);
     setDestination(null);
     setQty('');
@@ -78,7 +86,8 @@ export function TransferStockDialog({ open, stores, initialFromStoreId, initialP
   }, [open]);
 
   useEffect(() => {
-    if (!product || !toId || toId === fromId) {
+    const toIsMine = stores.some((s) => String(s.id) === toId);
+    if (!product || !toId || toId === fromId || !toIsMine) {
       setDestination(null);
       return;
     }
@@ -89,12 +98,15 @@ export function TransferStockDialog({ open, stores, initialFromStoreId, initialP
     return () => {
       live = false;
     };
-  }, [product, toId, fromId]);
+  }, [product, toId, fromId, stores]);
 
   async function changeFrom(next: string) {
     setFromId(next);
     if (product && next) setProduct(await stockAt(next, product).catch(() => null));
   }
+
+  // Swapping would send stock OUT of the other branch — only allowed when both are yours.
+  const canSwap = !!fromId && !!toId && mine(toId);
 
   function swap() {
     const oldFrom = fromId;
@@ -102,11 +114,11 @@ export function TransferStockDialog({ open, stores, initialFromStoreId, initialP
     changeFrom(toId);
   }
 
-  const storeName = (id: string) => stores.find((s) => String(s.id) === id)?.name ?? '';
+  const storeName = (id: string) => (stores.find((s) => String(s.id) === id) ?? targets.find((s) => String(s.id) === id))?.name ?? '';
   const available = product ? n(product.quantity) : 0;
   const amount = n(qty);
   const hasQty = qty.trim() !== '' && amount > 0;
-  const destBefore = product && toId ? n(destination?.quantity) : null;
+  const destBefore = product && toId && mine(toId) ? n(destination?.quantity) : null;
 
   const problem = !fromId
     ? 'Pick the branch sending the stock.'
@@ -143,7 +155,8 @@ export function TransferStockDialog({ open, stores, initialFromStoreId, initialP
     }
   }
 
-  const storeOptions = stores.map((s) => ({ value: String(s.id), label: s.name }));
+  const storeOptions = stores.map((s) => ({ value: String(s.id), label: storeLabel(s) }));
+  const targetOptions = targets.filter((s) => String(s.id) !== fromId).map((s) => ({ value: String(s.id), label: storeLabel(s) }));
 
   return (
     <Modal open={open} title="Transfer stock between branches" onClose={onClose} maxWidth="sm">
@@ -157,17 +170,25 @@ export function TransferStockDialog({ open, stores, initialFromStoreId, initialP
         <Stack spacing={2.25} sx={{ pt: 0.5 }}>
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
             <Box sx={{ flex: 1 }}>
-              <SearchableSelect label="From" fullWidth required value={fromId} onChange={changeFrom} options={storeOptions} />
+              <SearchableSelect
+                label="From"
+                fullWidth
+                required
+                value={fromId}
+                onChange={changeFrom}
+                options={storeOptions}
+                disabled={stores.length === 1 && fromId === String(stores[0].id)}
+              />
             </Box>
             <Tooltip title="Swap branches">
               <span>
-                <IconButton onClick={swap} disabled={!fromId || !toId} aria-label="Swap branches">
+                <IconButton onClick={swap} disabled={!canSwap} aria-label="Swap branches">
                   <SwapHorizIcon />
                 </IconButton>
               </span>
             </Tooltip>
             <Box sx={{ flex: 1 }}>
-              <SearchableSelect label="To" fullWidth required value={toId} onChange={setToId} options={storeOptions} />
+              <SearchableSelect label="To" fullWidth required value={toId} onChange={setToId} options={targetOptions} />
             </Box>
           </Stack>
 
@@ -200,6 +221,11 @@ export function TransferStockDialog({ open, stores, initialFromStoreId, initialP
               <BranchCard title="Sending" name={storeName(fromId)} before={available} after={hasQty ? available - amount : null} />
               <BranchCard title="Receiving" name={storeName(toId)} before={destBefore} after={hasQty && destBefore !== null ? destBefore + amount : null} />
             </Stack>
+          )}
+          {product && toId && !mine(toId) && (
+            <Typography variant="caption" color="text.secondary" sx={{ mt: -1 }}>
+              {storeName(toId)} isn't one of your branches, so its stock isn't shown. It goes up by {hasQty ? fmtQty(amount) : 'the quantity you send'}.
+            </Typography>
           )}
 
           <TextField

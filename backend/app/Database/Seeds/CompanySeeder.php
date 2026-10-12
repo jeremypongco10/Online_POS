@@ -23,8 +23,11 @@ class CompanySeeder extends Seeder
         $this->db->table('companies')->insert([
             'trade_name' => 'Default Company',
             'legal_name' => 'Default Company',
-            'currency' => 'USD',
-            'timezone' => 'UTC',
+            // The app's own defaults (see ConfigurationResetService): a
+            // Philippine business; Settings → Business Information changes it.
+            'currency' => 'PHP',
+            'tax_system' => 'vat',
+            'timezone' => 'Asia/Manila',
             'is_active' => 1,
             'created_at' => $now,
             'updated_at' => $now,

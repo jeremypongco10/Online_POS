@@ -29,6 +29,7 @@ import Chip from '@mui/material/Chip';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import { storeLabel } from '../storeLabel';
 
 const tint = (pct: number, css: string) => `color-mix(in srgb, ${css} ${pct}%, transparent)`;
 
@@ -99,10 +100,21 @@ export function PurchaseOrdersScreen({ intent = null, onIntentHandled }: { inten
       .catch(() => setSummary(null));
   }, []);
 
+  const loadStores = useCallback(() => {
+    api.get<Store[]>('/stores?per_page=100').then(setStores).catch(() => setStores([]));
+  }, []);
+
   useEffect(() => {
     loadSummary();
-    api.get<Store[]>('/stores?per_page=100').then(setStores).catch(() => setStores([]));
-  }, [loadSummary]);
+    loadStores();
+  }, [loadSummary, loadStores]);
+
+  // The branch list is loaded once with the page. If that load failed (or
+  // came back empty — say the role changed since), try again when the form
+  // opens, so "Deliver to" isn't left empty until a full page refresh.
+  useEffect(() => {
+    if (form.open && stores.length === 0) loadStores();
+  }, [form.open, stores.length, loadStores]);
 
   function refreshAll() {
     reload();
@@ -353,7 +365,7 @@ export function PurchaseOrdersScreen({ intent = null, onIntentHandled }: { inten
                 compactOnMobile
                 value={storeFilter}
                 onChange={setStoreFilter}
-                options={[{ value: '', label: 'All branches' }, ...stores.map((s) => ({ value: String(s.id), label: s.name }))]}
+                options={[{ value: '', label: 'All branches' }, ...stores.map((s) => ({ value: String(s.id), label: storeLabel(s) }))]}
               />
             )}
           </Stack>

@@ -40,6 +40,7 @@ import CheckOutlinedIcon from '@mui/icons-material/CheckOutlined';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined';
 import { formatDateTime } from '../regional';
+import { storeLabel } from '../storeLabel';
 
 interface CreateForm {
   name: string;
@@ -151,22 +152,19 @@ export function UsersScreen() {
 
   const roleName = (id: number | null) => roles.find((r) => r.id === id)?.name ?? '—';
   // Same "Name (code)" form as InvoiceSeriesTab — branches often share a name stem, and the code is what staff use to tell them apart.
-  const storeLabel = (s: Store) => (s.code ? `${s.name} (${s.code})` : s.name);
-  // Mirrors UsersController::TOP_LEVEL_ROLE_NAMES — Dev Admin is a Custom
-  // role built with Super Admin's exact permission set purely for dev/test
-  // administration, so the backend treats handing out either one the same
-  // way: only a caller who already holds Super Admin or Dev Admin may
-  // assign Super Admin. Dev Admin itself is only ever offered to a caller
-  // who's already a Dev Admin — it's backstage tooling for other
-  // developers, not something a business-side Super Admin should see or
-  // hand out while setting up regular staff.
-  const TOP_LEVEL_ROLE_NAMES = ['Super Admin', 'Dev Admin'];
-  const callerIsTopLevelAdmin = user?.role_name ? TOP_LEVEL_ROLE_NAMES.includes(user.role_name) : false;
+  // Mirrors the backend's RoleLevels: Super Admin and Dev Admin are top
+  // level, Company Admin is next, every other role is branch staff. Nobody
+  // is offered a role above their own — a Store Admin can't make anyone a
+  // Company Admin. (The roles API already leaves those roles out; this
+  // keeps the picker right even if it didn't.) Dev Admin is only ever
+  // offered to another Dev Admin — it's backstage tooling for developers,
+  // not something a business-side Super Admin hands out.
+  const roleLevel = (name: string | null | undefined) => (name === 'Super Admin' || name === 'Dev Admin' ? 2 : name === 'Company Admin' ? 1 : 0);
+  const callerLevel = roleLevel(user?.role_name);
   const callerIsDevAdmin = user?.role_name === 'Dev Admin';
   const assignableRoles = roles.filter((r) => {
     if (r.name === 'Dev Admin') return callerIsDevAdmin;
-    if (r.name === 'Super Admin') return callerIsTopLevelAdmin;
-    return true;
+    return roleLevel(r.name) <= callerLevel;
   });
   // These role names all mean "assigned to work at one specific store" —
   // the backend rejects a create/role-change/store-access edit that would

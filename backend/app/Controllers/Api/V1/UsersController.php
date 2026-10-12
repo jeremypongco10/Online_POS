@@ -3,6 +3,7 @@
 namespace App\Controllers\Api\V1;
 
 use App\Controllers\Api\BaseCrudController;
+use App\Libraries\RoleLevels;
 use App\Models\RoleModel;
 use App\Models\StoreModel;
 use App\Models\UserModel;
@@ -18,20 +19,8 @@ class UsersController extends BaseCrudController
     protected array $searchableFields = ['name', 'email', 'username'];
     protected string $defaultSort = 'name';
 
-    /**
-     * Dev Admin (see the Roles screen) is a deliberately unrestricted
-     * Custom role, created with the exact same permission set as Super
-     * Admin, for dev/test administration the System Super Admin role can't
-     * be edited or deleted to support — see AddUsersDeletePermission's
-     * docblock. Every place below that gates something on "is the caller
-     * Super Admin" by literal role name treats the two as equivalent, or
-     * granting Dev Admin wouldn't actually have granted equivalent
-     * access: a Dev Admin couldn't see other top-level accounts, couldn't
-     * hand out either restricted role, and — before this — was itself
-     * offered right alongside ordinary roles in Add User's picker, when
-     * it's meant to be set up deliberately, not chosen off a list.
-     */
-    private const TOP_LEVEL_ROLE_NAMES = ['Super Admin', 'Dev Admin'];
+    // Dev Admin is treated exactly like Super Admin everywhere here: see
+    // RoleLevels, which ranks both as top-level.
 
     /**
      * Users Maintenance (and every other user-scoped action here — role
@@ -42,12 +31,12 @@ class UsersController extends BaseCrudController
      * everyone, exactly as before — this only kicks in once the caller
      * has explicit store rows of their own.
      *
-     * Separately, anyone who isn't themselves a top-level admin (Super
-     * Admin or Dev Admin — see TOP_LEVEL_ROLE_NAMES) never sees Super
-     * Admin or Dev Admin accounts here at all — a Store Admin/Manager
-     * shouldn't be able to view, deactivate, or reset the password of the
-     * company's top-level admins just because users.update happens to be
-     * on their role.
+     * Separately, nobody sees accounts whose role sits above their own
+     * (see RoleLevels): a Store Admin never sees Company Admin, Super
+     * Admin or Dev Admin accounts, and a Company Admin never sees the two
+     * top-level ones — so nobody can view, deactivate, or reset the
+     * password of someone above them just because users.update happens
+     * to be on their role.
      */
     protected function applyScope(): Model
     {
@@ -60,15 +49,16 @@ class UsersController extends BaseCrudController
             $query->whereIn('id', $visibleIds ?: [0]);
         }
 
-        if (! $this->callerIsTopLevelAdmin()) {
-            $topLevelRoleIds = model(RoleModel::class)
+        $above = RoleLevels::namesAboveCaller();
+        if ($above !== []) {
+            $higherRoleIds = model(RoleModel::class)
                 ->where('company_id', $auth->companyId)
-                ->whereIn('name', self::TOP_LEVEL_ROLE_NAMES)
+                ->whereIn('name', $above)
                 ->findColumn('id') ?: [];
 
-            if ($topLevelRoleIds !== []) {
+            if ($higherRoleIds !== []) {
                 $query->groupStart()
-                    ->whereNotIn('role_id', $topLevelRoleIds)
+                    ->whereNotIn('role_id', $higherRoleIds)
                     ->orWhere('role_id', null)
                     ->groupEnd();
             }
@@ -77,33 +67,13 @@ class UsersController extends BaseCrudController
         return $query;
     }
 
-    private function callerRoleName(): ?string
-    {
-        $roleId = Services::authContext()->roleId;
-
-        if ($roleId === null) {
-            return null;
-        }
-
-        $role = model(RoleModel::class)->find($roleId);
-
-        return $role !== null ? $role->name : null;
-    }
-
-    private function callerIsTopLevelAdmin(): bool
-    {
-        return in_array($this->callerRoleName(), self::TOP_LEVEL_ROLE_NAMES, true);
-    }
-
     /**
-     * Only a top-level admin (Super Admin or Dev Admin) may hand out
-     * either the Super Admin or the Dev Admin role — otherwise a Store
-     * Admin/Manager holding users.update could silently promote someone
-     * past what the Users Maintenance UI even shows them exists (it
-     * already hides both those accounts and both role options from
-     * anyone who isn't a top-level admin themselves; this is the
-     * server-side half of that, so it can't be bypassed with a crafted
-     * request).
+     * Nobody may hand out a role above their own (see RoleLevels) — a
+     * Store Admin can't make anyone a Company Admin, and only a top-level
+     * admin can assign Super Admin or Dev Admin. Otherwise a role holding
+     * users.update could promote someone past what the Users screen even
+     * shows them exists. The UI hides those options too; this is the
+     * server-side half, so a crafted request can't get around it.
      */
     private function roleAssignmentAllowed(?int $roleId): bool
     {
@@ -113,7 +83,7 @@ class UsersController extends BaseCrudController
 
         $role = model(RoleModel::class)->find($roleId);
 
-        return $role === null || ! in_array($role->name, self::TOP_LEVEL_ROLE_NAMES, true) || $this->callerIsTopLevelAdmin();
+        return $role === null || RoleLevels::levelOf($role->name) <= RoleLevels::callerLevel();
     }
 
     /**
@@ -194,7 +164,7 @@ class UsersController extends BaseCrudController
         $roleId = (int) $payload['role_id'];
 
         if (! $this->roleAssignmentAllowed($roleId)) {
-            return $this->apiFail('Only a top-level admin can assign the Super Admin or Dev Admin role', 403);
+            return $this->apiFail('You can only assign roles at or below your own level', 403);
         }
 
         // Baggers never sign themselves in — they're only picked from a
@@ -316,7 +286,7 @@ class UsersController extends BaseCrudController
         }
 
         if (! $this->roleAssignmentAllowed($roleId !== null ? (int) $roleId : null)) {
-            return $this->apiFail('Only a top-level admin can assign the Super Admin or Dev Admin role', 403);
+            return $this->apiFail('You can only assign roles at or below your own level', 403);
         }
 
         if ($this->roleRequiresExactlyOneStore($roleId !== null ? (int) $roleId : null) && ! $this->userHasExactlyOneStore((int) $id)) {
@@ -658,7 +628,7 @@ class UsersController extends BaseCrudController
         }
 
         if (array_key_exists('role_id', $payload) && ! $this->roleAssignmentAllowed($payload['role_id'] !== null ? (int) $payload['role_id'] : null)) {
-            return $this->apiFail('Only a top-level admin can assign the Super Admin or Dev Admin role', 403);
+            return $this->apiFail('You can only assign roles at or below your own level', 403);
         }
 
         if (

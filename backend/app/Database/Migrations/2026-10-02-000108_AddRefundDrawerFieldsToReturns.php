@@ -21,12 +21,15 @@ class AddRefundDrawerFieldsToReturns extends Migration
             'refund_method' => ['type' => 'VARCHAR', 'constraint' => 30, 'null' => true, 'after' => 'total_refund'],
             'cash_session_id' => ['type' => 'BIGINT', 'constraint' => 20, 'unsigned' => true, 'null' => true, 'after' => 'refund_method'],
         ]);
-        $this->db->query('ALTER TABLE returns ADD INDEX returns_cash_session_id (cash_session_id)');
+        // Portable SQL (MySQL and the SQLite test database alike).
+        $this->db->query('CREATE INDEX returns_cash_session_id ON returns (cash_session_id)');
     }
 
     public function down()
     {
-        $this->db->query('ALTER TABLE returns DROP INDEX returns_cash_session_id');
+        $this->db->query($this->db->DBDriver === 'MySQLi'
+            ? 'DROP INDEX returns_cash_session_id ON returns'
+            : 'DROP INDEX returns_cash_session_id');
         $this->forge->dropColumn('returns', ['refund_method', 'cash_session_id']);
     }
 }

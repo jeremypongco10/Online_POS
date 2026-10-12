@@ -188,7 +188,7 @@ export function CustomerDetailDrawer({ customer, pointsVisible, lapsedDays, onCl
               </Box>
 
               <Box>
-                <SectionLabel>Utang account</SectionLabel>
+                <SectionLabel>Customer account</SectionLabel>
                 <CustomerAccountSection customerId={c.id} onChanged={onChanged} />
               </Box>
 

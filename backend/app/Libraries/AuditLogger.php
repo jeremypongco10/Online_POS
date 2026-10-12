@@ -67,6 +67,9 @@ class AuditLogger
      */
     public function logAuthEvent(int $companyId, int $userId, string $userName, string $action, ?string $reason = null): void
     {
+        // Login runs before JwtAuthFilter, so the company's clock isn't set
+        // yet — set it here so sign-ins are stamped in local time too.
+        CompanyClock::apply($companyId);
         $this->write($companyId, $userId, $userName, $action, 'User', $userId, $userName, $reason !== null ? ['reason' => $reason] : []);
     }
 

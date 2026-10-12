@@ -33,6 +33,7 @@ import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined
 import AddShoppingCartOutlinedIcon from '@mui/icons-material/AddShoppingCartOutlined';
 import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined';
 import PersonOutlineOutlinedIcon from '@mui/icons-material/PersonOutlineOutlined';
+import { storeLabel } from '../storeLabel';
 
 interface Props {
   open: boolean;
@@ -297,9 +298,13 @@ export function PurchaseOrderForm({ open, poId, poNumber, initial, stores, onClo
                   error={!!fieldErrors?.store_id || (triedSubmit && missingStore)}
                   helperText={
                     fieldErrors?.store_id ??
-                    (triedSubmit && missingStore ? 'Pick the branch receiving this order' : 'Stock is added to this branch when the order is received')
+                    (stores.length === 0
+                      ? 'No branch is available to your account. Ask an admin to assign you to a branch.'
+                      : triedSubmit && missingStore
+                        ? 'Pick the branch receiving this order'
+                        : 'Stock is added to this branch when the order is received')
                   }
-                  options={stores.map((s) => ({ value: String(s.id), label: s.name }))}
+                  options={stores.map((s) => ({ value: String(s.id), label: storeLabel(s) }))}
                 />
               </Grid>
               <Grid size={{ xs: 12, sm: 6, md: 3 }}>

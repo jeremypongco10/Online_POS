@@ -107,6 +107,30 @@ export function ProductSearch({ companyId, storeId, onAdd, searchPortalTarget, c
    * while someone is typing, and only a typed change is that.
    */
   const lastQueryRef = useRef('');
+  /**
+   * Scanner detection. A barcode scanner "types" its code in a burst —
+   * characters well under 35ms apart — then sends Enter, which adds the
+   * item on its own (handleSearchKeyDown). Searching the grid for those
+   * half-typed digits along the way only made it flash: blank, one
+   * product, blank again. So a burst holds the grid still and waits for
+   * the Enter; a scanner that sends no Enter still gets searched after a
+   * short pause.
+   */
+  const lastInputAtRef = useRef(0);
+  const fastInputRef = useRef(false);
+  const handleQueryChange = useCallback((value: string) => {
+    const now = performance.now();
+    fastInputRef.current = value !== '' && now - lastInputAtRef.current < 35;
+    lastInputAtRef.current = now;
+    setQuery(value);
+  }, []);
+  /**
+   * The browsing list (no search text) per branch/category/shortcut, so
+   * going back to browsing after a scan shows it again instantly instead
+   * of blanking the grid and reloading it — refreshed quietly behind it.
+   */
+  const browseCacheRef = useRef(new Map<string, { results: ProductWithStorePrice[]; hasMore: boolean }>());
+  const lastFilterKeyRef = useRef('');
 
   // Infinite-scroll state for the grid/list below. `page` tracks the last
   // page successfully appended; `hasMore` comes straight from the API's own
@@ -216,28 +240,36 @@ export function ProductSearch({ companyId, storeId, onAdd, searchPortalTarget, c
      * runs (false), and clearing the field back to empty is deliberately
      * instant too (a cashier resetting the search shouldn't wait either).
      */
-    const delay = queryChangedSinceLastRun && trimmed !== '' ? 250 : 0;
+    const delay = trimmed !== '' && fastInputRef.current ? 700 : queryChangedSinceLastRun && trimmed !== '' ? 250 : 0;
+
+    // Only a different branch, category or shortcut is "a different list"
+    // worth blanking the grid for. Search text changing — and returning
+    // to browsing after a scan — keeps what's on screen until the new
+    // rows land, so the grid never flashes empty mid-scan.
+    const filterKey = `${storeId}|${categoryId ?? ''}|${quickFilter ?? ''}`;
+    const filterChanged = filterKey !== lastFilterKeyRef.current;
+    const cached = trimmed === '' ? browseCacheRef.current.get(filterKey) : undefined;
+    if (cached && !filterChanged) {
+      setResults(cached.results);
+      setHasMore(cached.hasMore);
+      setPage(1);
+    }
 
     debounceRef.current = setTimeout(() => {
       // Any in-flight loadMore() for the previous filters is now stale —
       // this id bump is what makes its eventual response a no-op.
       const requestId = ++requestIdRef.current;
       setLoading(true);
-      // Cleared here, not left holding the previous filter's rows until
-      // the new page lands: `initialLoading` below is `loading &&
-      // results.length === 0`, so with stale results still sitting in
-      // state it never goes true and the skeleton placeholders never
-      // show — the grid just sat frozen on the OLD category for the
-      // debounce + network round trip, then snapped to the new one with
-      // no warning in between, which is what read as a delay/hang rather
-      // than as work in progress. This only runs once a real request is
-      // about to fire (past the debounce, past the 1-2 char guard above),
-      // so it's a different case from that guard's own "leave results
-      // alone" choice below the 3-character threshold, where no request
-      // happens at all and clearing would flash blank on every keystroke
-      // for nothing.
-      setResults([]);
-      setHasMore(false);
+      // A new category/shortcut/branch clears the grid so the skeleton
+      // placeholders show (`initialLoading` is `loading && results.length
+      // === 0`) — otherwise it sat frozen on the OLD category through the
+      // round trip, which read as a hang. Search text alone doesn't: the
+      // current rows stay until the matches land (see filterKey above).
+      if (filterChanged) {
+        setResults([]);
+        setHasMore(false);
+      }
+      lastFilterKeyRef.current = filterKey;
       const params = new URLSearchParams({
         company_id: String(companyId),
         store_id: String(storeId),
@@ -253,9 +285,11 @@ export function ProductSearch({ companyId, storeId, onAdd, searchPortalTarget, c
         .getPaged<ProductWithStorePrice>(`/products?${params.toString()}`)
         .then(({ data, meta }) => {
           if (requestId !== requestIdRef.current) return;
+          const more = meta !== null && meta.page < meta.last_page;
           setResults(data);
           setPage(1);
-          setHasMore(meta !== null && meta.page < meta.last_page);
+          setHasMore(more);
+          if (trimmed === '') browseCacheRef.current.set(filterKey, { results: data, hasMore: more });
         })
         .catch(() => {
           if (requestId !== requestIdRef.current) return;
@@ -696,7 +730,7 @@ export function ProductSearch({ companyId, storeId, onAdd, searchPortalTarget, c
       <SearchField
         id="pos-product-search"
         value={query}
-        onChange={setQuery}
+        onChange={handleQueryChange}
         onKeyDown={handleSearchKeyDown}
         onBlur={handleSearchBlur}
         onPointerDown={handleSearchPointerDown}

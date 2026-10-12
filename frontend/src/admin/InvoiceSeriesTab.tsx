@@ -29,6 +29,8 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined';
 import NumbersOutlinedIcon from '@mui/icons-material/NumbersOutlined';
+import { storeLabel } from '../storeLabel';
+import { companyDateParts, companyToday } from '../regional';
 
 interface FormState {
   store_id: string;
@@ -47,13 +49,14 @@ interface FormState {
   status: 'active' | 'inactive' | 'exhausted';
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
+// The company's date, not the computer's (toISOString was UTC on top of that).
+const today = () => companyToday();
 
 function emptyForm(storeId: string): FormState {
   return {
     store_id: storeId,
     invoice_type: 'Sales Invoice',
-    series_code: String(new Date().getFullYear()),
+    series_code: String(companyDateParts().year),
     prefix: 'SI-',
     suffix: '',
     starting_number: '1',
@@ -143,14 +146,39 @@ export function InvoiceSeriesTab() {
 
   const [stores, setStores] = useState<Store[]>([]);
   const [company, setCompany] = useState<Company | null>(null);
-  const [selectedStoreId, setSelectedStoreId] = useState('');
+  const [selectedStoreId, setSelectedStoreIdState] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+
+  // The branch this tab (and its Add Series form) works on is remembered,
+  // so coming back doesn't silently switch to another branch.
+  const BRANCH_KEY = 'invoice-series.branch';
+  function setSelectedStoreId(id: string) {
+    setSelectedStoreIdState(id);
+    try {
+      localStorage.setItem(BRANCH_KEY, id);
+    } catch {
+      // Private mode — the choice just isn't remembered.
+    }
+  }
 
   useEffect(() => {
     if (!user) return;
-    api.get<Store[]>(`/stores?company_id=${user.company_id}&per_page=200`).then((data) => {
+    api.get<Store[]>(`/stores?company_id=${user.company_id}&per_page=200`).then((rows) => {
+      // By branch code (101, 102, 180…) rather than the API's alphabetical
+      // order, which put whichever branch's NAME sorts first at the top.
+      const data = [...rows].sort((a, b) => (a.code ?? '').localeCompare(b.code ?? '', undefined, { numeric: true }));
       setStores(data);
-      setSelectedStoreId((prev) => prev || (data.length > 0 ? String(data[0].id) : ''));
+      let remembered = '';
+      try {
+        remembered = localStorage.getItem(BRANCH_KEY) ?? '';
+      } catch {
+        remembered = '';
+      }
+      setSelectedStoreIdState((prev) => {
+        if (prev) return prev;
+        if (remembered && data.some((s) => String(s.id) === remembered)) return remembered;
+        return data.length > 0 ? String(data[0].id) : '';
+      });
     });
     api.get<Company>(`/companies/${user.company_id}`).then(setCompany);
   }, [user]);
@@ -348,7 +376,7 @@ export function InvoiceSeriesTab() {
     }
   }
 
-  const storeOptions = stores.map((s) => ({ value: String(s.id), label: `${s.name} (${s.code})` }));
+  const storeOptions = stores.map((s) => ({ value: String(s.id), label: storeLabel(s) }));
 
   const columns: Column<InvoiceSeries>[] = [
     {

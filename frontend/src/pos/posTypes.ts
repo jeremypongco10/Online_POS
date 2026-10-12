@@ -183,3 +183,27 @@ export function calculateCart(lines: CartLine[]): CartTotals {
     total: round(total),
   };
 }
+
+/** What a cancelled cart held — saved with the cancel for the Cancelled sales report. */
+export interface CancelledCartDetail {
+  register_id: number | null;
+  customer_id: number | null;
+  lines: { name: string; code: string | null; qty: number; price: number; discount: number; amount: number; voided: boolean }[];
+}
+
+/** The cart, as the Cancelled sales report will show it. Voided lines are kept, flagged. */
+export function cancelledCartDetail(lines: CartLine[], registerId: number | null, customerId: number | null): CancelledCartDetail {
+  return {
+    register_id: registerId,
+    customer_id: customerId,
+    lines: lines.map((l) => ({
+      name: l.product.name,
+      code: l.isCustom ? null : (l.product.barcode ?? l.product.sku ?? null),
+      qty: l.quantity,
+      price: l.unitPrice,
+      discount: l.discount,
+      amount: Math.round(calculateLine(l).gross * 100) / 100,
+      voided: Boolean(l.voided),
+    })),
+  };
+}
