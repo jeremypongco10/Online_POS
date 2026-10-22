@@ -65,6 +65,7 @@ class RoleSeeder extends Seeder
                     'units.view', 'taxes.view',
                     'suppliers.view', 'suppliers.manage',
                     'purchases.view', 'purchases.create', 'purchases.manage',
+                    'quotations.view', 'quotations.manage',
                     'registers.view', 'registers.manage',
                     'cash-sessions.view', 'cash-sessions.manage',
                     'payments.view', 'payment-methods.view', 'payment-methods.manage',

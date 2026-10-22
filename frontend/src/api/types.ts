@@ -633,6 +633,125 @@ export interface PurchaseOrderItem {
 }
 
 /** `GET /purchases/{id}` — everything the detail view and the printed PO need, in one response. */
+export type StocktakeStatus = 'in_progress' | 'completed' | 'cancelled';
+
+export interface Stocktake {
+  id: number;
+  store_id: number;
+  reference: string;
+  status: StocktakeStatus;
+  category_id: number | null;
+  notes: string | null;
+  started_by: number | null;
+  completed_by: number | null;
+  completed_at: string | null;
+  cancelled_at: string | null;
+  created_at: string | null;
+  /** Resolved server-side (see StocktakesController::withNames). */
+  store_name: string | null;
+  category_name: string | null;
+  started_by_name: string | null;
+  completed_by_name: string | null;
+  total_items: number;
+  counted_items: number;
+  /** Counted lines whose count differs from the system figure at count time. */
+  variance_items: number;
+  /** Units counted above / below the system figure at count time, across counted lines. */
+  units_over: number;
+  units_short: number;
+  /** Only on the response to POST /stocktakes/{id}/complete. */
+  result?: { adjusted_lines: number; units_added: number; units_removed: number };
+}
+
+export interface StocktakeItem {
+  id: number;
+  product_id: number;
+  product_name: string;
+  product_sku: string | null;
+  product_barcode: string | null;
+  unit_abbreviation: string | null;
+  unit_decimal_places: number;
+  /** Null until counted. DECIMAL strings. */
+  counted_quantity: string | null;
+  /** The system's on-hand figure when the line was last counted. */
+  system_quantity: string | null;
+  /** What completing posted for this line (0 when it matched); null before completion or if never counted. */
+  adjusted_quantity: string | null;
+  counted_at: string | null;
+  /** On hand at the branch right now. */
+  current_quantity: string;
+  /** counted − system_quantity; null until counted. */
+  variance: number | null;
+}
+
+export type QuotationStatus = 'draft' | 'sent' | 'converted' | 'cancelled';
+
+export interface Quotation {
+  id: number;
+  company_id: number;
+  store_id: number;
+  customer_id: number | null;
+  user_id: number | null;
+  quote_number: string;
+  status: QuotationStatus;
+  quote_date: string | null;
+  valid_until: string | null;
+  customer_name: string | null;
+  customer_phone: string | null;
+  customer_email: string | null;
+  customer_address: string | null;
+  /** VAT-exclusive amount; `total` is what the customer pays (see QuotationsController::buildLines). */
+  subtotal: string;
+  discount_total: string;
+  tax_total: string;
+  total: string;
+  notes: string | null;
+  sent_at: string | null;
+  sale_id: number | null;
+  converted_at: string | null;
+  created_at?: string | null;
+  /** Resolved server-side on list and detail responses (see QuotationsController::withNames). */
+  store_name?: string | null;
+  created_by_name?: string | null;
+  item_count?: number;
+  /** Open (draft/sent) and past its valid-until date. Derived, never stored. */
+  is_expired?: boolean;
+}
+
+export interface QuotationItem {
+  id: number;
+  quotation_id: number;
+  product_id: number;
+  product_name: string | null;
+  product_sku: string | null;
+  unit_abbreviation?: string | null;
+  tax_rate_id: number | null;
+  quantity: string;
+  unit_price: string;
+  discount: string;
+  tax_rate: string;
+  tax_amount: string;
+  line_total: string;
+}
+
+export interface QuotationDetail extends Quotation {
+  store: { id: number; name: string; code: string | null; address: string | null; phone: string | null; email: string | null } | null;
+  company: {
+    trade_name: string;
+    legal_name: string | null;
+    address: string | null;
+    phone: string | null;
+    email: string | null;
+    tax_id: string | null;
+    logo_path: string | null;
+  } | null;
+  converted_by_name: string | null;
+  sale: { id: number; invoice_number: string | null; transaction_no: string | null; total: string } | null;
+  items: QuotationItem[];
+}
+
+export type QuotationSummary = Record<QuotationStatus, { count: number; value: string }> & { expired: number };
+
 export interface PurchaseOrderDetail extends PurchaseOrder {
   supplier: {
     id: number;

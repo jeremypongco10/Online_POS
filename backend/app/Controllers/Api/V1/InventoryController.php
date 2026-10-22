@@ -369,7 +369,7 @@ class InventoryController extends BaseApiController
         ]);
     }
 
-    /** Adds reference_label: the PO number, sale invoice, return number or other branch behind each movement. */
+    /** Adds reference_label: the PO number, sale invoice, return number, stocktake or other branch behind each movement. */
     private function withReferenceLabels(array $rows): array
     {
         $idsByType = [];
@@ -386,6 +386,7 @@ class InventoryController extends BaseApiController
             'sale_void' => ['sales', 'invoice_number'],
             'return' => ['returns', 'return_number'],
             'transfer' => ['stores', 'name'],
+            'stocktake' => ['stocktakes', 'reference'],
         ];
         $labels = [];
         foreach ($idsByType as $type => $ids) {

@@ -36,6 +36,9 @@ class TransactionResetService
         'payments',
         'sale_items',
         'sales',
+        // A converted quote points at a sale that is about to disappear.
+        'quotation_items',
+        'quotations',
         'cash_sessions',
         'loyalty_point_transactions',
         'z_readings',

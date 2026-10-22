@@ -13,7 +13,9 @@ import type {
   Customer,
   LoyaltyCard,
   PaymentMethodOption,
+  Product,
   ProductWithStorePrice,
+  QuotationDetail,
   Receipt,
   Register,
   SaleResponse,
@@ -30,6 +32,7 @@ import { OpenRegisterScreen } from './OpenRegisterScreen';
 import { CloseRegisterModal } from './CloseRegisterModal';
 import { ReceiptModal } from './ReceiptModal';
 import { ReprintReceiptDialog } from './ReprintReceiptDialog';
+import { LoadQuoteDialog } from './LoadQuoteDialog';
 import { ReturnDialog, type ExchangeCredit } from './ReturnDialog';
 import { ExchangeCreditDialog } from './ExchangeCreditDialog';
 import { CollectPaymentDialog } from './CollectPaymentDialog';
@@ -49,6 +52,7 @@ import {
   removeHeldSale,
   saveDraftSale,
   type HeldSale,
+  type LoadedQuote,
 } from './holdSale';
 import { useKeyboardShortcuts } from './useKeyboardShortcuts';
 import { useIdleLock } from './useIdleLock';
@@ -131,6 +135,10 @@ export function PosScreen({ onOpenAdmin }: Props) {
   // screen — see posShortcuts.ts's 'reprint' entry for the full split
   // with ReceiptModal's own local F7 (print) listener.
   const [reprintOpen, setReprintOpen] = useState(false);
+  const [loadQuoteOpen, setLoadQuoteOpen] = useState(false);
+  // The quotation the cart was loaded from, if any — marked converted
+  // against the sale once it's paid (see checkout).
+  const [loadedQuote, setLoadedQuote] = useState<LoadedQuote | null>(null);
   const [returnOpen, setReturnOpen] = useState(false);
   // A return settled as a replacement: spent as the first payment of this
   // sale (see checkout). Kept across cancelled carts — it is the customer's
@@ -481,6 +489,7 @@ export function PosScreen({ onOpenAdmin }: Props) {
     setDiscountHolderName(draft.discountHolderName ?? '');
     setDiscountIdNumber(draft.discountIdNumber ?? '');
     setActiveDiscount(draft.activeDiscount ?? null);
+    setLoadedQuote(draft.quotation ?? null);
     notify(`Recovered your in-progress sale (${draft.lines.length} item${draft.lines.length === 1 ? '' : 's'})`);
     // notify is intentionally omitted — including it would re-run this on
     // every snackbar render and re-restore the draft over the cashier's
@@ -496,8 +505,8 @@ export function PosScreen({ onOpenAdmin }: Props) {
    */
   useEffect(() => {
     if (!registerId) return;
-    saveDraftSale(registerId, { lines, customer, card, bagger, discountHolderName, discountIdNumber, activeDiscount });
-  }, [registerId, lines, customer, card, bagger, discountHolderName, discountIdNumber, activeDiscount]);
+    saveDraftSale(registerId, { lines, customer, card, bagger, discountHolderName, discountIdNumber, activeDiscount, quotation: loadedQuote });
+  }, [registerId, lines, customer, card, bagger, discountHolderName, discountIdNumber, activeDiscount, loadedQuote]);
 
   /** Stable across renders that don't change WHICH products are in the cart, so the eligibility fetch below doesn't re-run on every quantity tweak. Excludes voided lines — a product only sitting in the cart as a voided (struck-through) line isn't really "in" the sale any more, and there's no reason to spend the eligibility check on it. */
   const cartProductIdsKey = useMemo(
@@ -838,6 +847,7 @@ export function PosScreen({ onOpenAdmin }: Props) {
     setActiveDiscount(null);
     setDiscountHolderName('');
     setDiscountIdNumber('');
+    setLoadedQuote(null);
     setSaleCounter((n) => n + 1);
     // The autosave effect would clear this anyway once `lines` empties,
     // but saying so here means a completed sale stops depending on that
@@ -906,7 +916,7 @@ export function PosScreen({ onOpenAdmin }: Props) {
     // goes through — that is exactly the moment a cashier gets told to
     // take the next customer first.
     if (!registerId || !saleStarted) return;
-    holdSale(registerId, { lines, customer, card, bagger, discountHolderName, discountIdNumber, activeDiscount });
+    holdSale(registerId, { lines, customer, card, bagger, discountHolderName, discountIdNumber, activeDiscount, quotation: loadedQuote });
     setHeldSales(listHeldSales(registerId));
     resetSale();
     notify('Sale held');
@@ -942,6 +952,7 @@ export function PosScreen({ onOpenAdmin }: Props) {
     setDiscountHolderName(held.discountHolderName ?? '');
     setDiscountIdNumber(held.discountIdNumber ?? '');
     setActiveDiscount(held.activeDiscount ?? null);
+    setLoadedQuote(held.quotation ?? null);
     setCheckoutError(null);
     setSaleCounter((n) => n + 1);
     if (registerId) {
@@ -954,6 +965,55 @@ export function PosScreen({ onOpenAdmin }: Props) {
     if (!registerId) return;
     removeHeldSale(registerId, id);
     setHeldSales(listHeldSales(registerId));
+  }
+
+  /**
+   * Fills an empty cart from a quotation: every line at its quoted price
+   * and discount (a plain discount, no type — it was agreed when the quote
+   * was made), and the customer attached when they're on file. The
+   * product itself is fetched fresh for its unit and tax rate, the same
+   * two things addProduct resolves for a scanned item.
+   */
+  async function handleLoadQuote(quote: QuotationDetail) {
+    if (saleStarted) {
+      notify('Finish, hold or cancel the current sale before loading a quotation', 'warning');
+      return;
+    }
+    try {
+      const products = await Promise.all(quote.items.map((item) => api.get<Product>(`/products/${item.product_id}`)));
+      const quotedLines: CartLine[] = quote.items.map((item, i) => {
+        const product = products[i];
+        return {
+          key: `${product.id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          product,
+          unit: units.find((u) => u.id === product.unit_id) ?? null,
+          taxRate: taxRates.find((t) => t.id === product.tax_rate_id) ?? null,
+          quantity: parseFloat(item.quantity),
+          unitPrice: parseFloat(item.unit_price),
+          discount: parseFloat(item.discount) || 0,
+          discountType: null,
+        };
+      });
+
+      let quotedCustomer: Customer | null = null;
+      if (quote.customer_id) {
+        quotedCustomer = await api.get<Customer>(`/customers/${quote.customer_id}`).catch(() => null);
+      }
+
+      setLines(quotedLines);
+      setCustomer(quotedCustomer);
+      setLoadedQuote({ id: quote.id, quote_number: quote.quote_number });
+      setLastAddedKey(quotedLines[quotedLines.length - 1]?.key ?? null);
+      setLoadQuoteOpen(false);
+      notify(
+        quote.is_expired
+          ? `Loaded ${quote.quote_number}. It has expired — check the prices with the customer.`
+          : `Loaded ${quote.quote_number} (${quotedLines.length} item${quotedLines.length === 1 ? '' : 's'})`,
+        quote.is_expired ? 'warning' : 'success'
+      );
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'Could not load that quotation', 'error');
+    }
   }
 
   // Reload whenever a different customer is attached (and after a charge or payment).
@@ -1032,6 +1092,14 @@ export function PosScreen({ onOpenAdmin }: Props) {
         // overcharged by the VAT.
         prices_include_tax: true,
       });
+      // The sale is already done; a failure here only leaves the quote open,
+      // which someone can cancel from the Back Office — never fail checkout for it.
+      if (loadedQuote) {
+        const quoteNumber = loadedQuote.quote_number;
+        api.post(`/quotations/${loadedQuote.id}/convert`, { sale_id: sale.id }).catch((err) =>
+          notify(`Sale completed, but ${quoteNumber} couldn't be marked as converted${err instanceof ApiError ? `: ${err.message}` : ''}`, 'warning')
+        );
+      }
       const fullReceipt = await api.get<Receipt>(`/sales/${sale.id}/receipt`);
       setReceipt(fullReceipt);
       setAutoPrintReceipt(true);
@@ -1057,6 +1125,7 @@ export function PosScreen({ onOpenAdmin }: Props) {
     Boolean(voidSubject) ||
     discountOpen ||
     reprintOpen ||
+    loadQuoteOpen ||
     returnOpen ||
     collectOpen ||
     creditMenuOpen ||
@@ -1204,6 +1273,7 @@ export function PosScreen({ onOpenAdmin }: Props) {
               heldSales={heldSales}
               onResumeHeld={handleResume}
               onDiscardHeld={handleDiscardHeld}
+              onLoadQuote={cashSession ? () => setLoadQuoteOpen(true) : undefined}
               cashSession={cashSession}
               onCloseTerminal={() => setShowCloseRegister(true)}
               canOpenAdmin={ADMIN_NAV_PERMISSIONS.some((p) => hasPermission(p))}
@@ -1368,6 +1438,8 @@ export function PosScreen({ onOpenAdmin }: Props) {
             onCheckout={checkout}
             exchangeCredit={exchangeCredit}
             onExchangeCreditClick={() => setCreditMenuOpen(true)}
+            quotation={loadedQuote}
+            onClearQuotation={() => setLoadedQuote(null)}
             chargeAccount={chargeAccount}
             chargeApprovalRequired={requireChargeApproval}
             onCollectPayment={() => setCollectOpen(true)}
@@ -1448,6 +1520,8 @@ export function PosScreen({ onOpenAdmin }: Props) {
           setCreditMenuOpen(false);
         }}
       />
+      <LoadQuoteDialog open={loadQuoteOpen} storeId={storeId} onClose={() => setLoadQuoteOpen(false)} onLoad={handleLoadQuote} />
+
       <ReprintReceiptDialog
         open={reprintOpen}
         onClose={() => setReprintOpen(false)}

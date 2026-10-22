@@ -62,7 +62,7 @@ export function BusinessInformationTab() {
     api.get<Company>(`/companies/${user.company_id}`).then(setCompany);
   }, [user]);
 
-  const [profile, setProfile] = useState({ legal_name: '', tax_id: '', is_vat_registered: '0', vat_registration_number: '', timezone: 'Asia/Manila' });
+  const [profile, setProfile] = useState({ trade_name: '', legal_name: '', tax_id: '', is_vat_registered: '0', vat_registration_number: '', timezone: 'Asia/Manila' });
   const [zones] = useState(timezoneOptions);
   const [profileSaving, setProfileSaving] = useState(false);
   const {
@@ -89,6 +89,7 @@ export function BusinessInformationTab() {
     if (!company || profileSeeded.current) return;
     profileSeeded.current = true;
     setProfile({
+      trade_name: company.trade_name ?? '',
       legal_name: company.legal_name ?? '',
       tax_id: company.tax_id ?? '',
       is_vat_registered: Number(company.is_vat_registered) === 1 ? '1' : '0',
@@ -103,6 +104,7 @@ export function BusinessInformationTab() {
     clearProfileErrors();
     try {
       const updated = await api.put<Company>(`/companies/${company.id}`, {
+        trade_name: profile.trade_name.trim(),
         legal_name: profile.legal_name || null,
         tax_id: profile.tax_id || null,
         is_vat_registered: profile.is_vat_registered === '1' ? 1 : 0,
@@ -184,6 +186,21 @@ export function BusinessInformationTab() {
           ))}
 
         <Grid container spacing={2} sx={{ mb: 1, mt: 0.5 }}>
+          <Grid size={{ xs: 12, sm: 6 }}>
+            <TextField
+              label="Business Name"
+              fullWidth
+              required
+              value={profile.trade_name}
+              onChange={(e) => {
+                setProfile({ ...profile, trade_name: e.target.value });
+                clearProfileField('trade_name');
+              }}
+              error={!!profileErrors?.trade_name}
+              helperText={profileErrors?.trade_name ?? 'The name customers know you by — printed on every receipt, printout and export.'}
+              disabled={!canManageCompany}
+            />
+          </Grid>
           <Grid size={{ xs: 12, sm: 6 }}>
             <TextField
               label="Registered Business Name"

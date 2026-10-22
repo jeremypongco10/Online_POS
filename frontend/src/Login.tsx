@@ -123,7 +123,7 @@ export function Login() {
             variant="body1"
             sx={{ color: 'rgba(255,255,255,0.75)', animation: `${fadeUp} 0.7s ease-out 0.24s both` }}
           >
-            Sales, inventory, purchasing, and your team — everything a Philippine retail business needs, in one POS.
+            Sales, inventory, purchasing, and your team — everything a retail business needs, in one POS.
           </Typography>
 
           <Stack spacing={1.5} sx={{ mt: 4 }}>

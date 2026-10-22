@@ -9,6 +9,7 @@ import { ListToolbar } from './ListToolbar';
 import { InlineSelectFilter } from './InlineSelectFilter';
 import { SectionTabs } from './SectionTabs';
 import { InventoryMovementsScreen } from './InventoryMovementsScreen';
+import { StocktakesScreen } from './StocktakesScreen';
 import { AdjustStockDialog } from './AdjustStockDialog';
 import { TransferStockDialog } from './TransferStockDialog';
 import { ProductStockDrawer } from './ProductStockDrawer';
@@ -49,8 +50,8 @@ import QrCodeScannerOutlinedIcon from '@mui/icons-material/QrCodeScannerOutlined
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { storeLabel } from '../storeLabel';
 
-type InventoryTab = 'stock' | 'movements';
-const TABS: InventoryTab[] = ['stock', 'movements'];
+type InventoryTab = 'stock' | 'stocktake' | 'movements';
+const TABS: InventoryTab[] = ['stock', 'stocktake', 'movements'];
 
 export function InventoryScreen() {
   const [tab, setTab] = useRouteState<InventoryTab>(2, TABS, 'stock', (t) => `/admin/inventory/${t}`);
@@ -59,10 +60,12 @@ export function InventoryScreen() {
     <div>
       <SectionTabs value={tab} onChange={setTab}>
         <Tab value="stock" label="Stock levels" />
+        <Tab value="stocktake" label="Stocktake" />
         <Tab value="movements" label="Movements" />
       </SectionTabs>
 
       {tab === 'stock' && <StockLevelsScreen />}
+      {tab === 'stocktake' && <StocktakesScreen />}
       {tab === 'movements' && <InventoryMovementsScreen />}
     </div>
   );

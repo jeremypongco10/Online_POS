@@ -166,6 +166,18 @@ $routes->group('api/v1', ['namespace' => 'App\Controllers\Api\V1'], static funct
             $routes->post('transfer', 'InventoryController::transfer', ['filter' => 'permission:inventory.transfer']);
         });
 
+        $routes->group('stocktakes', static function (RouteCollection $routes) {
+            $routes->get('', 'StocktakesController::index', ['filter' => 'permission:inventory.view']);
+            $routes->get('summary', 'StocktakesController::summary', ['filter' => 'permission:inventory.view']);
+            $routes->get('(:num)', 'StocktakesController::show/$1', ['filter' => 'permission:inventory.view']);
+            $routes->get('(:num)/items', 'StocktakesController::items/$1', ['filter' => 'permission:inventory.view']);
+            $routes->post('', 'StocktakesController::create', ['filter' => 'permission:inventory.adjust']);
+            $routes->put('(:num)/items/(:num)', 'StocktakesController::setCount/$1/$2', ['filter' => 'permission:inventory.adjust']);
+            $routes->post('(:num)/scan', 'StocktakesController::scan/$1', ['filter' => 'permission:inventory.adjust']);
+            $routes->post('(:num)/complete', 'StocktakesController::complete/$1', ['filter' => 'permission:inventory.adjust']);
+            $routes->post('(:num)/cancel', 'StocktakesController::cancel/$1', ['filter' => 'permission:inventory.adjust']);
+        });
+
         $routes->group('customers', static function (RouteCollection $routes) {
             $routes->get('', 'CustomersController::index', ['filter' => 'permission:customers.view']);
             $routes->get('directory', 'CustomersController::directory', ['filter' => 'permission:customers.view']);
@@ -222,6 +234,21 @@ $routes->group('api/v1', ['namespace' => 'App\Controllers\Api\V1'], static funct
             $routes->post('(:num)/receive', 'PurchasesController::receive/$1', ['filter' => 'permission:purchases.manage']);
             $routes->post('(:num)/cancel', 'PurchasesController::cancel/$1', ['filter' => 'permission:purchases.manage']);
             $routes->delete('(:num)', 'PurchasesController::delete/$1', ['filter' => 'permission:purchases.manage']);
+        });
+
+        $routes->group('quotations', static function (RouteCollection $routes) {
+            // sales.create on the reads and convert: a cashier looks a quote
+            // up, loads it into the cart and rings it up at the POS without
+            // needing the Back Office screen's own permissions.
+            $routes->get('', 'QuotationsController::index', ['filter' => 'permission:quotations.view,sales.create']);
+            $routes->get('summary', 'QuotationsController::summary', ['filter' => 'permission:quotations.view']);
+            $routes->get('(:num)', 'QuotationsController::show/$1', ['filter' => 'permission:quotations.view,sales.create']);
+            $routes->post('', 'QuotationsController::create', ['filter' => 'permission:quotations.manage']);
+            $routes->put('(:num)', 'QuotationsController::update/$1', ['filter' => 'permission:quotations.manage']);
+            $routes->post('(:num)/send', 'QuotationsController::send/$1', ['filter' => 'permission:quotations.manage']);
+            $routes->post('(:num)/cancel', 'QuotationsController::cancel/$1', ['filter' => 'permission:quotations.manage']);
+            $routes->post('(:num)/convert', 'QuotationsController::convert/$1', ['filter' => 'permission:sales.create']);
+            $routes->delete('(:num)', 'QuotationsController::delete/$1', ['filter' => 'permission:quotations.manage']);
         });
 
         $routes->group('registers', static function (RouteCollection $routes) {

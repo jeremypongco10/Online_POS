@@ -79,6 +79,11 @@ class PermissionSeeder extends Seeder
         'purchases.create' => ['Create Purchases', 'Can create purchase orders'],
         'purchases.manage' => ['Manage Purchases', 'Can edit and receive purchase orders'],
 
+        // Ringing a quote up at the POS needs only sales.create — these
+        // cover the Back Office Quotations screen (see CreateQuotations).
+        'quotations.view' => ['View Quotations', 'Can view customer quotations'],
+        'quotations.manage' => ['Manage Quotations', 'Can create, edit, send and cancel customer quotations'],
+
         'registers.view' => ['View POS Terminals', 'Can view POS terminals'],
         'registers.manage' => ['Manage POS Terminals', 'Can create and edit POS terminals'],
 

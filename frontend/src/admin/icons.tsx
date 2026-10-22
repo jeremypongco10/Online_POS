@@ -77,6 +77,15 @@ export const IconClipboard = (p: SVGProps<SVGSVGElement>) => (
   </Icon>
 );
 
+export const IconFileText = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
+    <path d="M14 2v6h6" />
+    <path d="M8 13h8" />
+    <path d="M8 17h5" />
+  </Icon>
+);
+
 export const IconRotate = (p: SVGProps<SVGSVGElement>) => (
   <Icon {...p}>
     <path d="M3 12a9 9 0 0115.5-6.36L21 8" />

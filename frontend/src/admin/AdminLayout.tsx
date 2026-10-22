@@ -37,10 +37,10 @@ import { ChatPanel } from './ChatPanel';
 import { HelpPanel } from '../help/HelpPanel';
 import type { FaqCategory } from '../help/faqData';
 import { ChangePasswordModal } from '../ChangePasswordModal';
-import { IconBox, IconCash, IconChart, IconClipboard, IconLayers, IconSettings, IconRotate, IconShield, IconTruck, IconUsers } from './icons';
+import { IconBox, IconCash, IconChart, IconClipboard, IconFileText, IconLayers, IconSettings, IconRotate, IconShield, IconTruck, IconUsers } from './icons';
 import logoDark from '../assets/logo-dark.png';
 
-export type AdminSection = 'dashboard' | 'products' | 'inventory' | 'purchasing' | 'customers' | 'returns' | 'cash' | 'team' | 'reports' | 'settings';
+export type AdminSection = 'dashboard' | 'products' | 'inventory' | 'purchasing' | 'customers' | 'quotations' | 'returns' | 'cash' | 'team' | 'reports' | 'settings';
 
 interface NavItem {
   section: AdminSection;
@@ -61,6 +61,7 @@ export const ADMIN_NAV_PERMISSIONS = [
   'customers.view',
   'suppliers.view',
   'purchases.view',
+  'quotations.view',
   'returns.view',
   'cash-sessions.view',
   'readings.view',
@@ -79,6 +80,7 @@ const HELP_TOPIC: Record<AdminSection, FaqCategory> = {
   inventory: 'Inventory',
   purchasing: 'Purchasing',
   customers: 'Customers',
+  quotations: 'Quotations',
   returns: 'Returns',
   cash: 'Cash Drawer',
   team: 'Team & Access',
@@ -121,6 +123,13 @@ const NAV_ITEMS: NavItem[] = [
     description: 'Manage customer records and loyalty points.',
     permissions: ['customers.view'],
     icon: IconUsers,
+  },
+  {
+    section: 'quotations',
+    label: 'Quotations',
+    description: 'Price items for a customer, print or send the quote, and ring it up at the POS when they buy.',
+    permissions: ['quotations.view'],
+    icon: IconFileText,
   },
   {
     section: 'returns',
@@ -170,7 +179,7 @@ const NAV_ITEMS: NavItem[] = [
 const NAV_GROUPS: { label: string; sections: AdminSection[] }[] = [
   { label: 'Overview', sections: ['dashboard'] },
   { label: 'Reports', sections: ['reports'] },
-  { label: 'Operations', sections: ['products', 'inventory', 'purchasing', 'customers', 'returns', 'cash'] },
+  { label: 'Operations', sections: ['products', 'inventory', 'purchasing', 'customers', 'quotations', 'returns', 'cash'] },
   { label: 'Administration', sections: ['team', 'settings'] },
 ];
 

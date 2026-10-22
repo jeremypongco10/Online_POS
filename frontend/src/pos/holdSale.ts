@@ -2,6 +2,12 @@ import type { Bagger, Customer, LoyaltyCard } from '../api/types';
 import type { ActiveDiscount } from './discountCalc';
 import type { CartLine } from './posTypes';
 
+/** The quotation a cart was loaded from (see LoadQuoteDialog) — converted against the sale once it's paid. */
+export interface LoadedQuote {
+  id: number;
+  quote_number: string;
+}
+
 export interface HeldSale {
   id: string;
   heldAt: string;
@@ -15,6 +21,8 @@ export interface HeldSale {
   discountIdNumber?: string;
   /** The discount governing this sale, if any — resumed so a held sale keeps folding in whatever gets added after it's resumed, same as it would have before it was held. Optional for the same reason as above: a sale held before this existed still parses, and PosScreen falls back to null. */
   activeDiscount?: ActiveDiscount | null;
+  /** Optional for the same reason: held before quotations existed, or not loaded from one. */
+  quotation?: LoadedQuote | null;
 }
 
 function storageKey(registerId: number): string {
@@ -46,6 +54,7 @@ export function holdSale(
     discountHolderName?: string;
     discountIdNumber?: string;
     activeDiscount?: ActiveDiscount | null;
+    quotation?: LoadedQuote | null;
   }
 ): HeldSale {
   const held: HeldSale = {
@@ -76,6 +85,7 @@ export interface DraftSale {
   discountHolderName?: string;
   discountIdNumber?: string;
   activeDiscount?: ActiveDiscount | null;
+  quotation?: LoadedQuote | null;
 }
 
 function draftKey(registerId: number): string {

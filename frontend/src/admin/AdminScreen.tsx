@@ -4,6 +4,7 @@ import { CatalogScreen } from './CatalogScreen';
 import { InventoryScreen } from './InventoryScreen';
 import { PurchasingScreen } from './PurchasingScreen';
 import { CustomersScreen } from './CustomersScreen';
+import { QuotationsScreen } from './QuotationsScreen';
 import { ReturnsScreen } from './ReturnsScreen';
 import { CashDrawersScreen } from './CashDrawersScreen';
 import { TeamScreen } from './TeamScreen';
@@ -11,7 +12,7 @@ import { ReportsScreen } from './ReportsScreen';
 import { SettingsScreen } from './SettingsScreen';
 import { useRouteState } from '../routing';
 
-const SECTIONS: AdminSection[] = ['dashboard', 'products', 'inventory', 'purchasing', 'customers', 'returns', 'cash', 'team', 'reports', 'settings'];
+const SECTIONS: AdminSection[] = ['dashboard', 'products', 'inventory', 'purchasing', 'customers', 'quotations', 'returns', 'cash', 'team', 'reports', 'settings'];
 
 interface Props {
   onBackToPos: () => void;
@@ -57,6 +58,7 @@ export function AdminScreen({ onBackToPos }: Props) {
       {section === 'inventory' && <InventoryScreen />}
       {section === 'purchasing' && <PurchasingScreen />}
       {section === 'customers' && <CustomersScreen />}
+      {section === 'quotations' && <QuotationsScreen />}
       {section === 'returns' && <ReturnsScreen />}
       {section === 'cash' && <CashDrawersScreen />}
       {section === 'team' && <TeamScreen />}

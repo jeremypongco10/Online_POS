@@ -15,6 +15,8 @@ import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import ShoppingCartOutlinedIcon from '@mui/icons-material/ShoppingCartOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlineOutlined';
+import RequestQuoteOutlinedIcon from '@mui/icons-material/RequestQuoteOutlined';
+import CloseIcon from '@mui/icons-material/Close';
 import type { CartTotals, CartLine } from './posTypes';
 import type { Bagger, Customer, PaymentMethodOption } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
@@ -23,6 +25,7 @@ import { formatMoney, POS_ACCENT, POS_ACTION_TINTS, posRaisedButtonSx, THIN_SCRO
 import { Cart } from './Cart';
 import { TotalsPanel } from './TotalsPanel';
 import type { ExchangeCredit } from './ReturnDialog';
+import type { LoadedQuote } from './holdSale';
 import type { ChargeAccount } from './PaymentPanel';
 import { PaymentPanel, type Payment } from './PaymentPanel';
 import { KeyHint } from './KeyHint';
@@ -50,6 +53,10 @@ interface Props {
   exchangeCredit?: ExchangeCredit | null;
   /** Opens the choices for that credit (refund it, keep it for later). */
   onExchangeCreditClick?: () => void;
+  /** The quotation this cart was loaded from — marked converted when the sale is paid. */
+  quotation?: LoadedQuote | null;
+  /** Unlinks the quotation, leaving the cart as it is. */
+  onClearQuotation?: () => void;
   /** The attached customer's utang account (Charge to account, and what they owe). */
   chargeAccount?: ChargeAccount | null;
   chargeApprovalRequired?: boolean;
@@ -104,6 +111,8 @@ export function ReceiptPanel({
   onCheckout,
   exchangeCredit = null,
   onExchangeCreditClick,
+  quotation = null,
+  onClearQuotation,
   chargeAccount = null,
   chargeApprovalRequired = true,
   onCollectPayment,
@@ -416,6 +425,26 @@ export function ReceiptPanel({
             excludes it from Subtotal, so the item count next to it has to
             match or the two would visibly disagree. */}
         <TotalsPanel totals={totals} itemCount={activeItemCount} />
+
+        {quotation && (
+          <Stack
+            direction="row"
+            spacing={1}
+            sx={{ alignItems: 'center', mt: -1, px: 1.25, py: 0.5, borderRadius: 2, bgcolor: 'color-mix(in srgb, var(--mui-palette-info-main) 12%, transparent)', color: 'info.dark' }}
+          >
+            <RequestQuoteOutlinedIcon sx={{ fontSize: 18 }} />
+            <Typography variant="body2" sx={{ fontWeight: 700, flex: 1, minWidth: 0 }} noWrap>
+              From quotation {quotation.quote_number}
+            </Typography>
+            {onClearQuotation && (
+              <Tooltip title="Unlink the quotation (the cart stays as it is)">
+                <IconButton size="small" onClick={onClearQuotation} aria-label="Unlink quotation" sx={{ color: 'inherit', p: 0.25 }}>
+                  <CloseIcon sx={{ fontSize: 16 }} />
+                </IconButton>
+              </Tooltip>
+            )}
+          </Stack>
+        )}
 
         {exchangeCredit && (
           <Stack spacing={0.5} sx={{ mb: 1.25, mt: -0.5 }}>

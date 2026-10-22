@@ -11,8 +11,8 @@ use RuntimeException;
  * starting clean after testing or training.
  *
  * Always cleared (the trading records): sales, returns and refunds,
- * purchase orders, customer account balances, drawer sessions and cash
- * movements, X/Z readings, stock levels and stock movements, loyalty point
+ * purchase orders, quotations, customer account balances, drawer sessions and cash
+ * movements, X/Z readings, stock levels, stock movements and stocktakes, loyalty point
  * history (cards go back to 0 points), the audit trail and Back Office
  * chat. Every invoice, transaction, Z and grand-total counter is rewound;
  * the reset counter on each terminal goes up, so the reset itself stays
@@ -52,6 +52,7 @@ class FullResetService
             'sales' => (int) $db->table('sales')->where('company_id', $companyId)->countAllResults(),
             'returns' => $count('returns', 'store_id', $storeIds),
             'purchase_orders' => (int) $db->table('purchase_orders')->where('company_id', $companyId)->countAllResults(),
+            'quotations' => (int) $db->table('quotations')->where('company_id', $companyId)->countAllResults(),
             'account_entries' => (int) $db->table('customer_account_entries')->where('company_id', $companyId)->countAllResults(),
             'drawer_sessions' => $count('cash_sessions', 'register_id', $registerIds),
             'z_readings' => $count('z_readings', 'store_id', $storeIds),
@@ -73,6 +74,8 @@ class FullResetService
         $db->table('customer_account_entries')->where('company_id', $companyId)->delete();
         // Order lines go with their order.
         $db->table('purchase_orders')->where('company_id', $companyId)->delete();
+        // Quote lines go with their quote.
+        $db->table('quotations')->where('company_id', $companyId)->delete();
 
         if ($registerIds !== []) {
             $sessionIds = array_column($db->table('cash_sessions')->select('id')->whereIn('register_id', $registerIds)->get()->getResultArray(), 'id');
@@ -86,6 +89,8 @@ class FullResetService
         if ($storeIds !== []) {
             $db->table('z_readings')->whereIn('store_id', $storeIds)->delete();
             $db->table('inventory_transactions')->whereIn('store_id', $storeIds)->delete();
+            // Count lines go with their stocktake.
+            $db->table('stocktakes')->whereIn('store_id', $storeIds)->delete();
             $db->table('inventory')->whereIn('store_id', $storeIds)->delete();
             // Numbering back to the start: the next invoice reissues each
             // series' own starting number.

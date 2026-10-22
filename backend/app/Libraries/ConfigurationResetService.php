@@ -53,6 +53,9 @@ class ConfigurationResetService
             $db->table('invoice_series')->whereIn('store_id', $storeIds)->delete();
             $db->table('invoice_sequences')->whereIn('store_id', $storeIds)->delete();
             $db->table('inventory_transactions')->whereIn('store_id', $storeIds)->delete();
+            // Both keep their branch with ON DELETE RESTRICT; their lines go with them.
+            $db->table('stocktakes')->whereIn('store_id', $storeIds)->delete();
+            $db->table('quotations')->whereIn('store_id', $storeIds)->delete();
             $db->table('inventory')->whereIn('store_id', $storeIds)->delete();
             $db->table('store_product_prices')->whereIn('store_id', $storeIds)->delete();
             $db->table('user_stores')->whereIn('store_id', $storeIds)->delete();
