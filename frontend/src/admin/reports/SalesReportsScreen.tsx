@@ -34,6 +34,8 @@ import { HoursHeatmap } from './HoursHeatmap';
 import { SalesDetailReport } from './SalesDetailReport';
 import { CancelledSalesReport } from './CancelledSalesReport';
 import { ExchangesReport } from './ExchangesReport';
+import { QuotationsReport } from './QuotationsReport';
+import RequestQuoteOutlinedIcon from '@mui/icons-material/RequestQuoteOutlined';
 import SwapHorizRoundedIcon from '@mui/icons-material/SwapHorizRounded';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -89,10 +91,11 @@ type ReportType =
   | 'returns-exchanges'
   | 'vat'
   | 'sales-book'
-  | 'returns-book';
+  | 'returns-book'
+  | 'quotations';
 
 /** The transaction-level reports — their own component, filters and drill-down (SalesDetailReport). */
-const DETAIL: ReportType[] = ['detail-sales', 'detail-items', 'detail-payments', 'detail-cancelled', 'returns-exchanges'];
+const DETAIL: ReportType[] = ['detail-sales', 'detail-items', 'detail-payments', 'detail-cancelled', 'returns-exchanges', 'quotations'];
 
 const PROFIT_GROUP: Partial<Record<ReportType, string>> = { 'profit-product': 'product', 'profit-category': 'category', 'profit-store': 'store' };
 /** BIR registers — Philippine only; hidden for a GST company. */
@@ -135,7 +138,7 @@ const GROUPS: { label: string; options: ReportOption<ReportType>[] }[] = [
     options: [
       { value: 'store', label: 'By branch', icon: ic(StorefrontOutlinedIcon) },
       { value: 'cashier', label: 'By cashier', icon: ic(BadgeOutlinedIcon) },
-      { value: 'bagger', label: 'By bagger', icon: ic(LocalMallOutlinedIcon) },
+      { value: 'bagger', label: 'Salesman commission', icon: ic(LocalMallOutlinedIcon) },
       { value: 'products', label: 'Top products', icon: ic(EmojiEventsOutlinedIcon) },
       { value: 'categories', label: 'By category', icon: ic(CategoryOutlinedIcon) },
       { value: 'payment-methods', label: 'Payment methods', icon: ic(PaymentsOutlinedIcon) },
@@ -150,6 +153,10 @@ const GROUPS: { label: string; options: ReportOption<ReportType>[] }[] = [
       { value: 'returns-branch', label: 'By branch', icon: ic(StorefrontOutlinedIcon) },
       { value: 'returns-exchanges', label: 'Exchanges', icon: ic(SwapHorizRoundedIcon) },
     ],
+  },
+  {
+    label: 'Quotations',
+    options: [{ value: 'quotations', label: 'Quotes to sales', icon: ic(RequestQuoteOutlinedIcon) }],
   },
   {
     label: 'BIR & tax',
@@ -177,11 +184,12 @@ const INFO: Record<ReportType, { title: string; description: string }> = {
   'returns-summary': { title: 'Returns summary', description: 'Refunds day by day, why things came back, and how the money was given back.' },
   'returns-cashier': { title: 'Returns by cashier', description: 'Who handed out refunds and who approved them, against what each cashier sold.' },
   'returns-exchanges': { title: 'Exchanges (return & replace)', description: 'Each exchange as a pair: what came back, what replaced it, and whether the customer paid extra or got change — plus credits not used yet.' },
+  quotations: { title: 'Quotations', description: 'How many quotes became sales: what was quoted, what the customer came back and paid, what is still open or expired — by branch and by the staff who prepared them.' },
   'returns-branch': { title: 'Returns by branch', description: 'How much each branch refunded, against what it sold.' },
   'returns-book': { title: 'Returns & voids book', description: 'Every refund, return and voided sale in one dated list, kept beside the Sales Book.' },
   store: { title: 'Sales by branch', description: 'How every branch compares, side by side.' },
   cashier: { title: 'Sales by cashier', description: 'Who rang up what — sales count and value per cashier.' },
-  bagger: { title: 'Sales by bagger', description: 'Sales each bagger helped with.' },
+  bagger: { title: 'Salesman commission', description: 'Sales each salesman helped with, less returns, and their 1% commission.' },
   products: { title: 'Top products', description: 'Your best sellers by quantity, with the revenue each brings in.' },
   categories: { title: 'Sales by category', description: 'Which kinds of products earn the most.' },
   'payment-methods': { title: 'Payment methods', description: 'How customers paid — cash, GCash, cards and the rest.' },
@@ -206,6 +214,7 @@ const ENDPOINT: Record<ReportType, string> = {
   'detail-items': '/reports/sales-items',
   'detail-payments': '/reports/payment-details',
   'detail-cancelled': '/reports/cancelled-sales',
+  quotations: '/reports/quotations',
   'returns-exchanges': '/reports/exchanges',
   'profit-product': '/reports/profit',
   'profit-category': '/reports/profit',
@@ -486,21 +495,53 @@ export function SalesReportsScreen() {
           empty: 'No sales in this period.',
         };
       }
-      case 'store':
-      case 'cashier':
       case 'bagger': {
-        const r = rows as (StoreSales & CashierSales & BaggerSales)[];
-        const nameOf = (x: StoreSales & CashierSales & BaggerSales) =>
-          reportType === 'store' ? (x.store_name ?? `#${x.store_id}`) : reportType === 'cashier' ? (x.cashier_name ?? `#${x.user_id}`) : (x.bagger_name ?? `#${x.bagger_id}`);
+        const r = rows as BaggerSales[];
+        const nameOf = (x: BaggerSales) => x.bagger_name ?? `#${x.bagger_id}`;
+        const rate = r[0]?.commission_rate ?? 0.01;
+        const ratePct = `${+(rate * 100).toFixed(2)}%`;
+        const base = sumOf(r, (x) => x.commission_base);
+        const commission = sumOf(r, (x) => x.commission);
+        const top = [...r].sort((a, b) => num(b.commission) - num(a.commission))[0];
+        return {
+          columns: [
+            { key: 'name', label: 'Salesman', value: nameOf, render: (x: BaggerSales) => <b>{nameOf(x)}</b> },
+            { key: 'sale_count', label: 'Sales', kind: 'number' },
+            { key: 'total', label: 'Net sales', kind: 'money' },
+            { key: 'refund_total', label: 'Returns', kind: 'money', render: (x: BaggerSales) => (num(x.refund_total) > 0 ? `−${formatMoney(num(x.refund_total))}` : '—') },
+            { key: 'commission_base', label: 'Sales after returns', kind: 'money' },
+            { key: 'commission', label: `Commission (${ratePct})`, kind: 'money', render: (x: BaggerSales) => <b>{formatMoney(num(x.commission))}</b> },
+          ] as ReportColumn<unknown>[],
+          exportExtra: [{ key: 'return_count', label: 'Returns (count)', kind: 'number' }] as ReportColumn<unknown>[],
+          totals: {
+            sale_count: sumOf(r, (x) => x.sale_count),
+            total: sumOf(r, (x) => x.total),
+            refund_total: sumOf(r, (x) => x.refund_total),
+            commission_base: base,
+            commission,
+          },
+          rowKey: (x: unknown) => (x as BaggerSales).bagger_id,
+          cards: [
+            { icon: <SavingsOutlinedIcon sx={{ fontSize: 18 }} />, label: 'Commission to pay', value: money(commission), caption: `${ratePct} of ${money(base)} sales after returns` },
+            { icon: <PointOfSaleOutlinedIcon sx={{ fontSize: 18 }} />, label: 'Salesman sales', value: money(sumOf(r, (x) => x.total)), caption: `${sumOf(r, (x) => x.sale_count).toLocaleString()} sales · ${r.length} salesm${r.length === 1 ? 'an' : 'en'}` },
+            { icon: <WorkspacePremiumOutlinedIcon sx={{ fontSize: 18 }} />, label: 'Top salesman', value: top ? nameOf(top) : '—', caption: top ? `${money(top.commission)} commission` : ' ' },
+          ],
+          empty: 'No sales with a salesman in this period.',
+        };
+      }
+      case 'store':
+      case 'cashier': {
+        const r = rows as (StoreSales & CashierSales)[];
+        const nameOf = (x: StoreSales & CashierSales) => (reportType === 'store' ? (x.store_name ?? `#${x.store_id}`) : (x.cashier_name ?? `#${x.user_id}`));
         const top = [...r].sort((a, b) => num(b.total) - num(a.total))[0];
         const total = sumOf(r, (x) => x.total);
         const count = sumOf(r, (x) => x.sale_count);
-        const who = reportType === 'store' ? 'Branch' : reportType === 'cashier' ? 'Cashier' : 'Bagger';
+        const who = reportType === 'store' ? 'Branch' : 'Cashier';
         return {
           columns: [
-            { key: 'name', label: who, value: nameOf, render: (x: StoreSales & CashierSales & BaggerSales) => <b>{nameOf(x)}</b> },
-            ...aggregateColumns<StoreSales & CashierSales & BaggerSales>(),
-            share<StoreSales & CashierSales & BaggerSales>((x) => x.total, r),
+            { key: 'name', label: who, value: nameOf, render: (x: StoreSales & CashierSales) => <b>{nameOf(x)}</b> },
+            ...aggregateColumns<StoreSales & CashierSales>(),
+            share<StoreSales & CashierSales>((x) => x.total, r),
           ] as ReportColumn<unknown>[],
           totals: aggregateTotals(r),
           rowKey: (_x: unknown, i: number) => i,
@@ -509,7 +550,7 @@ export function SalesReportsScreen() {
             { icon: <ShoppingCartOutlinedIcon sx={{ fontSize: 18 }} />, label: 'Average sale', value: avg(total, count), caption: `Across ${r.length} ${who.toLowerCase()}${r.length === 1 ? '' : reportType === 'store' ? 'es' : 's'}` },
             { icon: <WorkspacePremiumOutlinedIcon sx={{ fontSize: 18 }} />, label: `Top ${who.toLowerCase()}`, value: top ? nameOf(top) : '—', caption: top ? money(top.total) : ' ' },
           ],
-          empty: reportType === 'bagger' ? 'No sales with a bagger in this period.' : 'No sales in this period.',
+          empty: 'No sales in this period.',
         };
       }
       case 'products': {
@@ -624,6 +665,7 @@ export function SalesReportsScreen() {
       case 'detail-payments':
       case 'detail-cancelled':
       case 'returns-exchanges':
+      case 'quotations':
         return { columns: [] as ReportColumn<unknown>[], rowKey: (_x: unknown, i: number) => i, cards: null, empty: '' };
       case 'hours': {
         const r = rows as HourlySalesRow[];
@@ -1029,6 +1071,8 @@ export function SalesReportsScreen() {
 
       {reportType === 'returns-exchanges' ? (
         <ExchangesReport title={info.title} stores={stores} storeId={storeId} range={range} onRangeChange={setRange} methodName={methodName} />
+      ) : reportType === 'quotations' ? (
+        <QuotationsReport title={info.title} stores={stores} storeId={storeId} range={range} onRangeChange={setRange} />
       ) : reportType === 'detail-cancelled' ? (
         <CancelledSalesReport title={info.title} stores={stores} storeId={storeId} range={range} onRangeChange={setRange} />
       ) : DETAIL.includes(reportType) ? (

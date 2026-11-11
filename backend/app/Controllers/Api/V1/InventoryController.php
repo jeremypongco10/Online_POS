@@ -271,22 +271,8 @@ class InventoryController extends BaseApiController
         }
 
         $inventoryModel = model(InventoryModel::class);
-        $inventory = $inventoryModel->forProductAtStore((int) $payload['product_id'], (int) $payload['store_id']);
         $level = (float) $payload['reorder_level'];
-
-        if ($inventory) {
-            $inventoryModel->update($inventory->id, ['reorder_level' => $level]);
-            $id = $inventory->id;
-            $old = (float) $inventory->reorder_level;
-        } else {
-            $id = $inventoryModel->insert([
-                'product_id' => $payload['product_id'],
-                'store_id' => $payload['store_id'],
-                'quantity' => 0,
-                'reorder_level' => $level,
-            ], true);
-            $old = null;
-        }
+        [$id, $old] = $inventoryModel->setReorderLevel((int) $payload['product_id'], (int) $payload['store_id'], $level);
 
         Services::auditLogger()->log('update', 'Inventory', (int) $id, $product->name, [
             'reorder_level' => ['old' => $old, 'new' => $level],
@@ -387,6 +373,7 @@ class InventoryController extends BaseApiController
             'return' => ['returns', 'return_number'],
             'transfer' => ['stores', 'name'],
             'stocktake' => ['stocktakes', 'reference'],
+            'physical_inventory' => ['physical_inventories', 'reference'],
         ];
         $labels = [];
         foreach ($idsByType as $type => $ids) {

@@ -3,6 +3,7 @@ import { api, ApiError } from '../api/client';
 import type { PurchaseOrderDetail } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { useConfirm } from '../ConfirmDialog';
+import { OpenOrderNote, OpenOrdersAlert, openLineText, useOpenPoLines } from './openPoLines';
 import { useSnackbar } from '../Snackbar';
 import { Modal } from './Modal';
 import { formatMoney } from '../pos/format';
@@ -87,6 +88,8 @@ export function PurchaseOrderDetailModal({ poId, onClose, onChanged, onEdit, onD
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Only a draft is checked: once approved, the overlap is already committed.
+  const overlaps = useOpenPoLines(po?.status === 'draft' ? po.store_id : null, po?.items.map((i) => i.product_id) ?? [], po?.id);
 
   async function load(id: number) {
     setLoading(true);
@@ -114,7 +117,13 @@ export function PurchaseOrderDetailModal({ poId, onClose, onChanged, onEdit, onD
     const prompts = {
       approve: {
         title: `Approve ${po.po_number}?`,
-        message: `Approving locks the items and prices on this order. You can still cancel it later, but you can no longer edit it.`,
+        message:
+          (overlaps.size > 0
+            ? `Already on order for this branch: ${po.items
+                .filter((i) => overlaps.has(i.product_id))
+                .map((i) => `${i.product_name ?? `Product #${i.product_id}`} on ${overlaps.get(i.product_id)!.map(openLineText).join(', ')}`)
+                .join('; ')}. `
+            : '') + `Approving locks the items and prices on this order. You can still cancel it later, but you can no longer edit it.`,
         label: 'Approve',
       },
       receive: {
@@ -366,6 +375,7 @@ export function PurchaseOrderDetailModal({ poId, onClose, onChanged, onEdit, onD
                       <Typography variant="caption" color="text.secondary">
                         {item.product_sku}
                       </Typography>
+                      <OpenOrderNote lines={overlaps.get(item.product_id)} />
                     </TableCell>
                     <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
                       {formatQty(item.quantity)} {item.unit_abbreviation ?? ''}
@@ -417,6 +427,25 @@ export function PurchaseOrderDetailModal({ poId, onClose, onChanged, onEdit, onD
               )}
             </Box>
             <Box sx={{ minWidth: 260, p: 1.75, borderRadius: '12px', bgcolor: 'action.hover' }}>
+              {/* Only a GST order carries tax (added on top of the costs) — see PurchasesController. */}
+              {num(po.tax_total) > 0 && (
+                <Stack sx={{ pb: 1, mb: 1, borderBottom: '1px solid', borderColor: 'divider' }}>
+                  {[
+                    ['Subtotal', po.subtotal],
+                    ['Sales Tax', po.tax_total],
+                  ].map(([label, value]) => (
+                    <Stack key={label} direction="row" sx={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
+                      <Typography variant="body2" color="text.secondary">
+                        {label}
+                      </Typography>
+                      <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                        {symbol}
+                        {formatMoney(num(value))}
+                      </Typography>
+                    </Stack>
+                  ))}
+                </Stack>
+              )}
               <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
                 <Typography sx={{ fontWeight: 800 }}>Total</Typography>
                 <Typography sx={{ fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>
@@ -428,6 +457,7 @@ export function PurchaseOrderDetailModal({ poId, onClose, onChanged, onEdit, onD
           </Stack>
 
           {/* ── What happens next ──────────────────────────────── */}
+          {po.status === 'draft' && <OpenOrdersAlert overlaps={overlaps} action="approving" />}
           {po.status === 'draft' && (
             <Alert severity="info" variant="outlined">
               Next step: check the items and prices, then approve the order. It can still be edited until then.

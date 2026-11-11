@@ -19,6 +19,8 @@ export interface AuthUser {
   currency: string;
   /** 'vat' (Philippine VAT) or 'gst' — presentation only, see src/regional.ts. */
   tax_system: string;
+  /** Whether the business charges tax at all (companies.is_bir_registered). Absent on an older login payload, treated as on. */
+  tax_enabled?: boolean;
   /** The company's timezone (e.g. Asia/Manila) — what "today" means for date presets and the dashboard. */
   timezone?: string;
   /** Minutes of no activity before the POS screen locks itself, 0 = never. A cashier can still always lock it by hand regardless — see pos/useIdleLock. */
@@ -216,6 +218,8 @@ export interface Company {
   require_return_approval?: string | number;
   /** Settings → Security: a supervisor signs off on a charge (utang) sale. Defaults to on. */
   require_charge_approval?: string | number;
+  /** Settings → Security → Selling: the POS may sell a tracked item past what the branch has on hand (stock goes negative). Defaults to on. */
+  allow_zero_stock_sales?: string | number;
   /** Whether a supervisor must sign off before Manual Discount can be applied. Defaults to 1 — the one discount type with no statutory rate or business policy behind it. */
   require_manual_discount_approval: string | number;
   /** A starting point DiscountDialog pre-fills into its percent field for this type — not an enforced ceiling, the cashier can still type a different number. Null/blank means no default is configured. */
@@ -581,6 +585,16 @@ export interface InventorySummary {
 }
 
 /** `GET /inventory/by-product/{id}` row — one product's stock at one branch. */
+/** GET /products/{id}/minimum-stock — has_level false: the branch has no level of its own yet and uses the product's minimum_stock. */
+export interface ProductMinimumStock {
+  store_id: number;
+  store_name: string;
+  store_code: string | null;
+  is_active: number;
+  minimum_stock: string;
+  has_level: boolean;
+}
+
 export interface ProductStockByStore {
   id: number;
   store_id: number;
@@ -625,9 +639,12 @@ export interface PurchaseOrderItem {
   product_sku: string | null;
   unit_abbreviation?: string | null;
   tax_rate_id: number | null;
+  /** The product's current tax rate — what the line is taxed at if the draft is saved again. */
+  product_tax_rate_id?: number | null;
   quantity: string;
   unit_cost: string;
   tax_rate: string;
+  /** Quantity × unit cost, before any Sales Tax. */
   line_total: string;
   received_quantity: string;
 }
@@ -1075,9 +1092,15 @@ export interface CashierSales extends SalesAggregate {
   cashier_name: string | null;
 }
 
+/** GET /reports/bagger-performance — one row per salesman (the role was called Bagger). Refunds are those made in the period on that salesman's sales; commission = commission_rate × (total − refund_total). */
 export interface BaggerSales extends SalesAggregate {
   bagger_id: number;
   bagger_name: string | null;
+  return_count: number;
+  refund_total: string;
+  commission_base: string;
+  commission_rate: number;
+  commission: string;
 }
 
 export interface ProductSales {
@@ -1489,6 +1512,10 @@ export interface StockVelocityRow {
   days_since?: number | null;
   per_day?: number;
   days_cover?: number | null;
+  /** Reorder mode: still to arrive on approved purchase orders. */
+  on_order?: number;
+  /** Reorder mode: on draft purchase orders — shown, not taken off the suggestion. */
+  in_draft?: number;
   suggested_qty?: number;
   suggested_cost?: number;
 }
@@ -1604,4 +1631,131 @@ export interface MissingZ {
   days: number;
   drawer_open: boolean;
   last_z_date: string | null;
+}
+
+/** GET /bin-locations — a place stock sits in a branch, counted bin by bin in a Physical Inventory. */
+export interface BinLocation {
+  id: number;
+  store_id: number;
+  store_name: string | null;
+  code: string;
+  description: string | null;
+  /** Inactive = excluded from counting; `remarks` says why. */
+  is_active: boolean;
+  remarks: string | null;
+  /** How many counts it has been opened in — a counted bin can't be deleted or renamed. */
+  times_counted: number;
+}
+
+export type PhysicalInventoryStatus = 'in_progress' | 'completed' | 'cancelled';
+
+/** GET /physical-inventories — one count of a branch (PI-000001), kept apart from the POS stock. */
+export interface PhysicalInventory {
+  id: number;
+  store_id: number;
+  store_name: string | null;
+  reference: string;
+  status: PhysicalInventoryStatus;
+  notes: string | null;
+  started_by_name: string | null;
+  completed_by_name: string | null;
+  created_at: string;
+  completed_at: string | null;
+  cancelled_at: string | null;
+  active_bins: number;
+  closed_bins: number;
+  open_bins: number;
+  /** Closed active bins out of all active bins at the branch. */
+  count_percent: number;
+  lines: number;
+  units: number;
+  /** Only on the complete response: what updating stock on hand changed. */
+  result?: { adjusted_items: number; units_added: number; units_removed: number };
+}
+
+export type PhysicalInventoryBinStatus = 'not_started' | 'open' | 'closed' | 'excluded';
+
+/** GET /physical-inventories/{id}/bins — monitoring: one bin and where it stands in the count. */
+export interface PhysicalInventoryBinRow {
+  bin_location_id: number;
+  /** Null until the bin has been opened in this count. */
+  count_bin_id: number | null;
+  code: string;
+  description: string | null;
+  is_active: boolean;
+  remarks: string | null;
+  status: PhysicalInventoryBinStatus;
+  lines: number;
+  units: number;
+  items: number;
+  /** Lines an auditor corrected, added or struck out. */
+  audited_lines: number;
+  opened_by_name: string | null;
+  opened_at: string | null;
+  closed_by_name: string | null;
+  closed_at: string | null;
+  reopened_at: string | null;
+}
+
+/** One numbered line on a bin's count sheet. */
+export interface PhysicalInventoryLine {
+  id: number;
+  line_no: number;
+  product_id: number;
+  product_name: string;
+  sku: string | null;
+  barcode: string | null;
+  unit: string | null;
+  unit_decimal_places: number;
+  /** The counter's figure — null on a line an auditor added. */
+  counted_quantity: number | null;
+  /** The auditor's correction, beside the counted figure. */
+  audited_quantity: number | null;
+  /** What the line counts as: audited, else counted; 0 when struck out. */
+  quantity: number;
+  is_removed: boolean;
+  counted_by_name: string | null;
+  counted_at: string | null;
+  audited_by_name: string | null;
+  audited_at: string | null;
+}
+
+/** A bin's count sheet — returned by every bin and line action. */
+export interface PhysicalInventoryBinDetail {
+  count_bin_id: number;
+  physical_inventory_id: number;
+  reference: string;
+  count_status: PhysicalInventoryStatus;
+  bin_location_id: number;
+  code: string;
+  description: string | null;
+  is_active: boolean;
+  status: 'open' | 'closed';
+  opened_by_name: string | null;
+  opened_at: string | null;
+  closed_by_name: string | null;
+  closed_at: string | null;
+  reopened_by_name: string | null;
+  reopened_at: string | null;
+  line_count: number;
+  units: number;
+  lines: PhysicalInventoryLine[];
+}
+
+/** GET /physical-inventories/{id}/variance — counted across active bins vs the stock copied at the start. */
+export interface PhysicalInventoryVarianceRow {
+  product_id: number;
+  product_name: string;
+  sku: string | null;
+  barcode: string | null;
+  unit: string | null;
+  system_quantity: number;
+  counted_quantity: number;
+  variance: number;
+  unit_cost: number | null;
+  system_value: number | null;
+  counted_value: number | null;
+  variance_value: number | null;
+  status: 'match' | 'over' | 'short' | 'not_found';
+  found_in: string[];
 }

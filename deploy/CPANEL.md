@@ -102,3 +102,23 @@ php spark pos:create-admin --username yourname --name "Your Name" --password "a-
 | Reloading a POS page gives "404 Not Found" | `.htaccess` missing from the POS folder (hidden file — check "Show Hidden Files") |
 | Logo missing on Bluetooth receipts | PHP extension `gd` not ticked |
 | Everything works but feels slow | `opcache` not ticked |
+
+---
+
+## Updating with one command
+
+After the first install, `deploy/deploy.sh` builds, uploads and extracts for you through the cPanel API (no SSH needed):
+
+```bash
+bash deploy/deploy.sh demo                  # test on the demo first
+bash deploy/deploy.sh live                  # asks you to type "live"
+bash deploy/deploy.sh live --frontend-only  # POS screens only
+bash deploy/deploy.sh demo --rollback       # put the previous deploy back
+```
+
+One-time setup:
+
+1. **cPanel → Security → Manage API Tokens → Create**: name it `pos-deploy`, and leave it with no expiry (or choose one and make a new token when it expires).
+2. Copy `deploy/deploy.env.example` to `deploy/deploy.env` and paste the token in. `deploy.env` is ignored by git. Keep it private, because the token can do anything in the cPanel account.
+
+The zips contain no `.env`, so the server keeps its database settings and secrets and nobody is signed out. Uploaded logos and photos stay. The last deployed zips are kept on the server in `~/deploy-incoming` for `--rollback`. Database changes aren't applied: run their SQL by hand first.

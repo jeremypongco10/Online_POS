@@ -147,6 +147,13 @@ class AuthController extends BaseApiController
             return $this->unauthorized('Invalid token type');
         }
 
+        // Tokens from before the session limit have no auth_time: their
+        // own issue time stands in, so they too end within the limit.
+        $authTime = (int) ($claims->auth_time ?? $claims->iat);
+        if (time() >= Services::jwtService()->sessionLimits($authTime)['hard']) {
+            return $this->unauthorized('Your session has ended. Please sign in again.');
+        }
+
         $revokedModel = model(RevokedTokenModel::class);
         if ($revokedModel->isRevoked($claims->jti ?? '')) {
             return $this->unauthorized('Refresh token has been revoked');
@@ -178,7 +185,7 @@ class AuthController extends BaseApiController
         // Rotate: the old refresh token is single-use.
         $revokedModel->revoke($claims->jti, (int) $claims->sub, (int) $claims->exp);
 
-        return $this->tokenResponse($user);
+        return $this->tokenResponse($user, $authTime);
     }
 
     /**
@@ -350,6 +357,9 @@ class AuthController extends BaseApiController
         $company = $user->company_id !== null ? model(CompanyModel::class)->find((int) $user->company_id) : null;
         $user->currency = $company->currency ?? 'PHP';
         $user->tax_system = $company->tax_system ?? 'vat';
+        // Off = the business isn't charging tax yet (is_bir_registered) —
+        // the PO form only previews Sales Tax when it will be charged.
+        $user->tax_enabled = $company === null || (bool) $company->is_bir_registered;
         // The company's clock — the frontend works out "today" (report date
         // presets, the dashboard) on it, not on the computer's own clock,
         // which may be in another timezone entirely.
@@ -364,13 +374,15 @@ class AuthController extends BaseApiController
         $user->z_readings_enabled = (int) ($company->z_readings_enabled ?? 1) === 1;
     }
 
-    private function tokenResponse(object $user)
+    /** $authTime: when the password was entered — now for a sign-in, carried over on a refresh. */
+    private function tokenResponse(object $user, ?int $authTime = null)
     {
         $permissions = model(UserModel::class)->permissionSlugs($user->id);
+        $authTime ??= time();
 
         $jwt = Services::jwtService();
-        $accessToken = $jwt->issueAccessToken($user->id, (int) $user->company_id, $user->role_id !== null ? (int) $user->role_id : null, $permissions);
-        $refreshToken = $jwt->issueRefreshToken($user->id);
+        $accessToken = $jwt->issueAccessToken($user->id, (int) $user->company_id, $user->role_id !== null ? (int) $user->role_id : null, $permissions, $authTime);
+        $refreshToken = $jwt->issueRefreshToken($user->id, $authTime);
 
         unset($user->password_hash);
         $this->attachRoleName($user);

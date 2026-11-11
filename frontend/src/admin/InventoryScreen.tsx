@@ -50,8 +50,8 @@ import QrCodeScannerOutlinedIcon from '@mui/icons-material/QrCodeScannerOutlined
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { storeLabel } from '../storeLabel';
 
-type InventoryTab = 'stock' | 'stocktake' | 'movements';
-const TABS: InventoryTab[] = ['stock', 'stocktake', 'movements'];
+type InventoryTab = 'stock' | 'cycle-count' | 'movements';
+const TABS: InventoryTab[] = ['stock', 'cycle-count', 'movements'];
 
 export function InventoryScreen() {
   const [tab, setTab] = useRouteState<InventoryTab>(2, TABS, 'stock', (t) => `/admin/inventory/${t}`);
@@ -60,12 +60,12 @@ export function InventoryScreen() {
     <div>
       <SectionTabs value={tab} onChange={setTab}>
         <Tab value="stock" label="Stock levels" />
-        <Tab value="stocktake" label="Stocktake" />
+        <Tab value="cycle-count" label="Cycle Count" />
         <Tab value="movements" label="Movements" />
       </SectionTabs>
 
       {tab === 'stock' && <StockLevelsScreen />}
-      {tab === 'stocktake' && <StocktakesScreen />}
+      {tab === 'cycle-count' && <StocktakesScreen />}
       {tab === 'movements' && <InventoryMovementsScreen />}
     </div>
   );

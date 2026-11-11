@@ -53,3 +53,7 @@ backups/*
 
 # Deployment packages (deploy/build.sh): contain production secrets.
 deploy/out/
+deploy/out-*/
+
+# deploy/deploy.sh settings: holds the cPanel API token.
+deploy/deploy.env

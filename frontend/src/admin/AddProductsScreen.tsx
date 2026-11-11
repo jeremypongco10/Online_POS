@@ -5,6 +5,7 @@ import { useSnackbar } from '../Snackbar';
 import { useFormErrors } from './useFormErrors';
 import { SearchableSelect } from './SearchableSelect';
 import { PhotoDropzone } from './PhotoDropzone';
+import { BranchMinimumStockFields, useBranchMinimumStock } from './BranchMinimumStock';
 import { parseCsv, downloadCsv } from './csv';
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
@@ -188,6 +189,7 @@ function SinglePanel({ categories, units, taxes }: RefData) {
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const { fieldErrors, formError, clearErrors, clearField, reportError } = useFormErrors();
+  const branches = useBranchMinimumStock(null, true, EMPTY_SINGLE.minimum_stock);
   const defaultTax = taxes.find((t) => Number(t.is_default) === 1);
   const defaultTaxId = defaultTax ? String(defaultTax.id) : '';
   const taxDefaultApplied = useRef(false);
@@ -233,6 +235,12 @@ function SinglePanel({ categories, units, taxes }: RefData) {
         track_inventory: form.track_inventory ? 1 : 0,
       });
 
+      try {
+        await branches.save(created.id);
+      } catch {
+        notify("Product created, but the branches' minimum stock didn't save — set it in Edit Product.", 'error');
+      }
+
       if (imageFile) {
         try {
           const formData = new FormData();
@@ -251,6 +259,7 @@ function SinglePanel({ categories, units, taxes }: RefData) {
       // the default tax rate directly here rather than relying on the
       // mount effect above, which only ever fires once.
       setForm({ ...EMPTY_SINGLE, tax_rate_id: defaultTaxId });
+      branches.reset(EMPTY_SINGLE.minimum_stock);
       clearImage();
     } catch (err) {
       reportError(err, 'Failed to create product');
@@ -365,10 +374,11 @@ function SinglePanel({ categories, units, taxes }: RefData) {
               value={form.minimum_stock}
               onChange={(e) => {
                 setForm({ ...form, minimum_stock: e.target.value });
+                branches.setAll(e.target.value);
                 clearField('minimum_stock');
               }}
               error={!!fieldErrors?.minimum_stock}
-              helperText={fieldErrors?.minimum_stock}
+              helperText={fieldErrors?.minimum_stock ?? (branches.rows.length > 1 ? 'Sets every branch — change one below' : undefined)}
             />
           </Grid>
           <Grid size={{ xs: 12, sm: 6 }}>
@@ -383,6 +393,11 @@ function SinglePanel({ categories, units, taxes }: RefData) {
               label="Track Inventory"
             />
           </Grid>
+          {branches.rows.length > 1 && (
+            <Grid size={{ xs: 12 }}>
+              <BranchMinimumStockFields rows={branches.rows} onChange={branches.setValue} />
+            </Grid>
+          )}
 
           {formError && (
             <Grid size={{ xs: 12 }}>

@@ -15,7 +15,7 @@ import PrintIcon from '@mui/icons-material/Print';
 import { api, ApiError, assetUrl } from '../api/client';
 import type { PaymentMethodOption, Receipt } from '../api/types';
 import { combineReceiptItems, formatMoney, posRaisedButtonSx, receiptQty, TAX_INDICATOR_LABELS } from './format';
-import { currencySymbol, showsBirDetail, taxLabel } from '../regional';
+import { currencySymbol, showsBirDetail, taxLabel, taxLineLabel } from '../regional';
 import { useAuth } from '../auth/AuthContext';
 import { discountTypeLabel } from './discountTypes';
 import { PopTransition } from '../PopTransition';
@@ -289,7 +289,7 @@ export function ReceiptModal({
           </Stack>
           {receipt.bagger && (
             <Stack direction="row" sx={{ justifyContent: 'space-between' }}>
-              <span>Bagger</span>
+              <span>Salesman</span>
               <span>{receipt.bagger}</span>
             </Stack>
           )}
@@ -430,7 +430,16 @@ export function ReceiptModal({
             already-issued receipt shows this breakdown. The figures
             themselves are always present in `receipt`; this only decides
             whether they're rendered. */}
-        {receipt.show_bir_details && (
+        {/* GST: one "Sales Tax" line whenever the sale carried tax — no
+            branch switch, and no BIR-style taxed-base line. The tax is
+            only ever charged with tax switched on for the business. */}
+        {!showBir && receipt.vat_amount > 0 && (
+          <Stack direction="row" sx={{ justifyContent: 'space-between', py: 0.25 }}>
+            <span>{taxLineLabel(user?.tax_system)}</span>
+            <span>{formatMoney(receipt.vat_amount)}</span>
+          </Stack>
+        )}
+        {showBir && receipt.show_bir_details && (
           <>
             {/* The taxed base, printed above the tax itself. BIR wants
                 both lines: "VATable Sales" is what was taxed, "VAT" is

@@ -192,11 +192,21 @@ class ReportsController extends BaseApiController
         return $this->ok($rows);
     }
 
+    /** Salesman commission: 1% of their sales after returns. */
+    public const SALESMAN_COMMISSION_RATE = 0.01;
+
     /**
      * GET /api/v1/reports/bagger-performance?store_id=&from=&to=
-     * Sales assisted per bagger, grouped by bagger_id with the CURRENT
-     * name live-joined (see storeSales()). Sales with no bagger
-     * attached are excluded.
+     * Sales per salesman (the role was called Bagger, hence bagger_id),
+     * grouped by bagger_id with the CURRENT name live-joined (see
+     * storeSales()). Sales with no salesman attached are excluded.
+     *
+     * Commission is SALESMAN_COMMISSION_RATE of net sales (what customers
+     * paid, VAT included, after discounts) less the refunds made in the
+     * same period on that salesman's sales — dated by the refund, like the
+     * other returns reports, so a sale returned next month comes off next
+     * month's commission. A salesman with only refunds in the period still
+     * gets a row, with a negative commission to offset.
      */
     public function baggerPerformance()
     {
@@ -206,9 +216,39 @@ class ReportsController extends BaseApiController
             ->where('sales.bagger_id IS NOT NULL', null, false);
         $this->applyCompletedSalesFilters($builder);
 
-        $rows = $builder->groupBy('sales.bagger_id, u.name')
-            ->orderBy('sale_count', 'DESC')
+        $rows = [];
+        foreach ($builder->groupBy('sales.bagger_id, u.name')->get()->getResult() as $row) {
+            $rows[(int) $row->bagger_id] = $row;
+        }
+
+        $refunds = $this->returnsBuilder()
+            ->select('s.bagger_id, u.name AS bagger_name, COUNT(*) AS return_count, COALESCE(SUM(r.total_refund), 0) AS refund_total', false)
+            ->join('sales s', 's.id = r.sale_id')
+            ->join('users u', 'u.id = s.bagger_id', 'left')
+            ->where('s.bagger_id IS NOT NULL', null, false)
+            ->groupBy('s.bagger_id, u.name')
             ->get()->getResult();
+        foreach ($refunds as $refund) {
+            $id = (int) $refund->bagger_id;
+            $rows[$id] ??= (object) [
+                'bagger_id' => $refund->bagger_id, 'bagger_name' => $refund->bagger_name,
+                'sale_count' => '0', 'subtotal' => '0.00', 'discount_total' => '0.00', 'tax_total' => '0.00', 'total' => '0.00',
+            ];
+            $rows[$id]->return_count = (int) $refund->return_count;
+            $rows[$id]->refund_total = number_format((float) $refund->refund_total, 2, '.', '');
+        }
+
+        foreach ($rows as $row) {
+            $row->return_count ??= 0;
+            $row->refund_total ??= '0.00';
+            $base = round((float) $row->total - (float) $row->refund_total, 2);
+            $row->commission_base = number_format($base, 2, '.', '');
+            $row->commission_rate = self::SALESMAN_COMMISSION_RATE;
+            $row->commission = number_format(round($base * self::SALESMAN_COMMISSION_RATE, 2), 2, '.', '');
+        }
+
+        $rows = array_values($rows);
+        usort($rows, static fn ($a, $b) => (float) $b->commission_base <=> (float) $a->commission_base);
 
         return $this->ok($rows);
     }

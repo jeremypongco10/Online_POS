@@ -4,13 +4,18 @@ import type { AuthUser } from '../api/types';
 import { exitFullscreen } from '../fullscreen';
 import { setCompanyTimeZone } from '../regional';
 import { clearPosLock } from '../pos/useIdleLock';
+import { markActivity, type SessionEndReason } from './sessionTimeout';
 
 interface AuthContextValue {
   user: AuthUser | null;
   loading: boolean;
   sessionExpired: boolean;
+  /** Why the last session ended on its own, for the Login screen's message — null after a plain expiry or a sign-out. */
+  sessionEndReason: SessionEndReason | null;
   login: (identifier: string, password: string) => Promise<AuthUser>;
   logout: () => void;
+  /** Signs out because the session timed out (idle, or its time limit), and says so on the Login screen. */
+  endSession: (reason: SessionEndReason) => void;
   hasPermission: (slug: string) => boolean;
   /** Re-reads /auth/me into context. The auth payload carries the company's currency and tax system (see AuthController::attachCompanyProfile), so changing either in Settings has to refresh this or the rest of the app keeps rendering the old one until the next login. */
   refreshUser: () => Promise<void>;
@@ -25,6 +30,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   setCompanyTimeZone(user?.timezone);
   const [loading, setLoading] = useState(true);
   const [sessionExpired, setSessionExpired] = useState(false);
+  const [sessionEndReason, setSessionEndReason] = useState<SessionEndReason | null>(null);
 
   useEffect(() => {
     if (!getAccessToken()) {
@@ -45,7 +51,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setUnauthorizedHandler(() => {
       setUser((prev) => {
-        if (prev) setSessionExpired(true);
+        if (prev) {
+          setSessionExpired(true);
+          setSessionEndReason(null);
+        }
         return null;
       });
     });
@@ -58,10 +67,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       { identifier, password }
     );
     setTokens(data.access_token, data.refresh_token);
-    // A fresh sign-in has just proved the password — start the POS unlocked.
+    // A fresh sign-in has just proved the password — start the POS unlocked,
+    // and the idle clock from now (not from before the last sign-out).
     clearPosLock();
+    markActivity();
     const me = await api.get<AuthUser>('/auth/me');
     setSessionExpired(false);
+    setSessionEndReason(null);
     setUser(me);
     // Returned (not just set into state) so the caller can act on the role
     // immediately — Login.tsx uses this to know, right after this promise
@@ -85,11 +97,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const logout = useCallback(() => {
+  const signOut = useCallback((reason: SessionEndReason | null) => {
     api.post('/auth/logout').catch(() => {});
     setTokens(null, null);
     clearPosLock();
-    setSessionExpired(false);
+    setSessionExpired(reason !== null);
+    setSessionEndReason(reason);
     setUser(null);
     // Unlike entering fullscreen (see fullscreen.ts), exiting needs no
     // user gesture — a deliberate "Log out" click should hand the browser
@@ -103,13 +116,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     window.history.replaceState(null, '', '/');
   }, []);
 
+  const logout = useCallback(() => signOut(null), [signOut]);
+  const endSession = useCallback((reason: SessionEndReason) => signOut(reason), [signOut]);
+
   const hasPermission = useCallback(
     (slug: string) => user?.permissions.includes(slug) ?? false,
     [user]
   );
 
   return (
-    <AuthContext.Provider value={{ user, loading, sessionExpired, login, logout, hasPermission, refreshUser }}>
+    <AuthContext.Provider value={{ user, loading, sessionExpired, sessionEndReason, login, logout, endSession, hasPermission, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

@@ -54,7 +54,7 @@ class RoleSeeder extends Seeder
                 'description' => 'Manages day-to-day store operations',
                 'permissions' => [
                     'products.view',
-                    'inventory.view', 'inventory.adjust', 'inventory.transfer',
+                    'inventory.view', 'inventory.adjust', 'inventory.transfer', 'inventory.count',
                     'sales.create', 'sales.view', 'sales.void', 'sales.refund', 'sales.discount',
                     'customers.view', 'customers.create', 'customers.update',
                     'loyalty.view', 'loyalty.manage',
@@ -130,8 +130,8 @@ class RoleSeeder extends Seeder
                     'credit.collect',
                 ],
             ],
-            'Bagger' => [
-                'description' => 'Assists with packing and stock visibility only',
+            'Salesman' => [
+                'description' => 'Credited on the sales they help with; never signs in',
                 'permissions' => [
                     'products.view',
                     'inventory.view',

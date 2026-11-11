@@ -49,7 +49,7 @@ export const POS_SHORTCUTS: PosShortcut[] = [
   { key: 'F1', action: 'help', group: 'terminal', label: 'Help', detail: 'Open this list of controls and shortcuts.' },
   { key: 'F2', action: 'search', group: 'finding', label: 'Search products', detail: 'Jump to the search box to type a name, barcode or SKU.' },
   { key: 'F3', action: 'customer', group: 'sale', label: 'Customer', detail: 'Attach a customer to the sale by customer number, or search for one.' },
-  { key: 'F4', action: 'bagger', group: 'sale', label: 'Bagger', detail: 'Assign the bagger credited for this sale.' },
+  { key: 'F4', action: 'bagger', group: 'sale', label: 'Salesman', detail: 'Assign the salesman credited for this sale.' },
   // Only reachable while the cart has items — CartActionsRow doesn't
   // render the Discount button on an empty cart (nothing to discount
   // yet), so this DOM-clicks it the same way F7/F8 do for their own
@@ -84,6 +84,10 @@ export const POS_SHORTCUTS: PosShortcut[] = [
   // case isn't a separate list entry; it's folded into the Reprint
   // receipt one below, the same way it always was.
   { key: 'F7', action: 'reprint', group: 'past', label: 'Reprint receipt', detail: 'While the cart is empty: look up a past sale by invoice number and print its receipt (or, with a receipt already on screen, print that one instead).' },
+  // No `action`: no F-key is free (F1–F11 are all above). "Scan" is the
+  // quick way in — ProductSearch hands any "QT-" code to PosScreen's
+  // handleQuoteScan — and the Quotation button is the other.
+  { key: 'Scan', group: 'past', label: 'Quotation', detail: 'While the sale is empty: scan the barcode on a printed quotation (or type its QT- number in the search box and press Enter) to put its items in the cart at the quoted prices. Or tap the Quotation button to look one up by number or customer.' },
   { key: 'F8', action: 'return', group: 'past', label: 'Return', detail: 'While the cart is empty: open the Returns screen in the Back Office to process a past sale.' },
   { key: 'F9', action: 'cancel', group: 'sale', label: 'Cancel Sale', detail: 'While the cart has items: clear the whole cart. Asks for confirmation, and may need supervisor approval.' },
   { key: 'F10', action: 'cart', group: 'sale', label: 'Select cart line', detail: 'Select the first item in the cart, then step through with the arrow keys. Esc clears the selection. The search box keeps focus throughout, so a scan still rings up normally.' },

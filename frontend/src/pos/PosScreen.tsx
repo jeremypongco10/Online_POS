@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import { useTheme } from '@mui/material/styles';
@@ -15,6 +15,7 @@ import type {
   PaymentMethodOption,
   Product,
   ProductWithStorePrice,
+  Quotation,
   QuotationDetail,
   Receipt,
   Register,
@@ -64,6 +65,7 @@ import { reconnectRememberedPrinter } from './bluetoothPrinter';
 import { getTerminalAssignment, setTerminalAssignment } from './terminalAssignment';
 import { ADMIN_NAV_PERMISSIONS } from '../admin/AdminLayout';
 import { HelpPanel } from '../help/HelpPanel';
+import { setSaleInProgress } from '../auth/sessionTimeout';
 
 interface Props {
   onOpenAdmin: (path?: string) => void;
@@ -175,6 +177,10 @@ export function PosScreen({ onOpenAdmin }: Props) {
   const [requireCancelApproval, setRequireCancelApproval] = useState(true);
   // Charge to account (utang): same fail-closed default as the void switches.
   const [requireChargeApproval, setRequireChargeApproval] = useState(true);
+  // Settings → Security → "Sell items with no stock". The server refuses
+  // the sale either way when this is off (SalesController::create); this
+  // copy only stops the cashier at the scan instead of at Pay.
+  const [allowZeroStock, setAllowZeroStock] = useState(true);
   // The attached customer's utang account — for Charge to account and Receive payment.
   const [chargeAccount, setChargeAccount] = useState<ChargeAccount | null>(null);
   const [collectOpen, setCollectOpen] = useState(false);
@@ -257,6 +263,12 @@ export function PosScreen({ onOpenAdmin }: Props) {
    * remnants still has something on screen worth clearing.
    */
   const saleStarted = lines.length > 0 || customer !== null || bagger !== null;
+
+  // The session's time limit waits for a sale in progress to finish (see sessionTimeout.ts).
+  useEffect(() => {
+    setSaleInProgress(saleStarted);
+    return () => setSaleInProgress(false);
+  }, [saleStarted]);
 
   /**
    * Drives the cart selection with the arrow keys while it's active,
@@ -414,11 +426,14 @@ export function PosScreen({ onOpenAdmin }: Props) {
     api.get<TaxRate[]>(`/taxes?company_id=${user.company_id}&is_active=1&per_page=50`).then(setTaxRates);
     api.get<PaymentMethodOption[]>('/payment-methods?is_active=1&per_page=50').then(setPaymentMethods);
     api
-      .get<{ require_item_void_approval: boolean; require_cancel_approval: boolean; require_charge_approval?: boolean }>('/sales/void-policy')
+      .get<{ require_item_void_approval: boolean; require_cancel_approval: boolean; require_charge_approval?: boolean; allow_zero_stock_sales?: boolean }>(
+        '/sales/void-policy'
+      )
       .then((res) => {
         setRequireItemVoidApproval(res.require_item_void_approval);
         setRequireCancelApproval(res.require_cancel_approval);
         setRequireChargeApproval(res.require_charge_approval !== false);
+        setAllowZeroStock(res.allow_zero_stock_sales !== false);
       })
       .catch(() => {
         setRequireItemVoidApproval(true);
@@ -632,6 +647,43 @@ export function PosScreen({ onOpenAdmin }: Props) {
    * `lines` only inside the setLines updater — never as a captured
    * variable — is what makes that possible.
    */
+  // The cart as of the last render, for the stock check below — which runs
+  // in callbacks that otherwise read `lines` only through setLines.
+  const linesRef = useRef(lines);
+  useEffect(() => {
+    linesRef.current = lines;
+  }, [lines]);
+
+  /**
+   * With selling at no stock turned off: how many of `product` can still
+   * go on the sale if `quantity` (on the line `key`, or a new one) would
+   * take the cart past what the branch has — null when it fits. Every
+   * live line of the product counts. A product whose branch stock isn't
+   * known here (loaded from a quotation) is left to the server's check.
+   */
+  const stockLeft = useCallback(
+    (product: Product, quantity: number, key?: string): number | null => {
+      if (allowZeroStock || !Number(product.track_inventory)) return null;
+      const stock = (product as Partial<ProductWithStorePrice>).stock_quantity;
+      if (stock === undefined) return null;
+      const onHand = stock === null ? 0 : parseFloat(stock);
+      const elsewhere = linesRef.current.filter((l) => !l.voided && l.key !== key && l.product.id === product.id).reduce((s, l) => s + l.quantity, 0);
+      return elsewhere + quantity > onHand + 1e-9 ? Math.max(0, onHand - elsewhere) : null;
+    },
+    [allowZeroStock]
+  );
+
+  const notifyNoStock = useCallback(
+    (product: Product, left: number, unit: Unit | null) =>
+      notify(
+        left > 0
+          ? `Only ${formatQuantity(left, unit?.abbreviation ?? null, unit?.decimal_places ?? 0)} of ${product.name} left at this branch.`
+          : `${product.name} is out of stock at this branch.`,
+        'error'
+      ),
+    [notify]
+  );
+
   const addProduct = useCallback(
     (product: ProductWithStorePrice, quantity?: number) => {
       const unit = units.find((u) => u.id === product.unit_id) ?? null;
@@ -640,6 +692,11 @@ export function PosScreen({ onOpenAdmin }: Props) {
       // whole-piece item can't take "5.567" — and floored at one step so a
       // stray "0*" or rounding-to-zero doesn't silently add nothing.
       const delta = quantity !== undefined ? Math.max(step, Math.round(quantity / step) * step) : step;
+      const left = stockLeft(product, delta);
+      if (left !== null) {
+        notifyNoStock(product, left, unit);
+        return;
+      }
 
       // Date.now() alone isn't unique enough once every add gets its own
       // line rather than merging — a scanner firing two reads for the
@@ -670,7 +727,7 @@ export function PosScreen({ onOpenAdmin }: Props) {
       }
       notify(delta !== step ? `Added ${formatQuantity(delta, unit?.abbreviation ?? null, unit?.decimal_places ?? 0)} × ${product.name}` : `Added ${product.name}`);
     },
-    [units, taxRates, notify],
+    [units, taxRates, notify, stockLeft, notifyNoStock],
   );
 
   /** The Discount button in the actions row — the normal workflow: pick one discount for the sale and let the POS decide which lines qualify. */
@@ -683,24 +740,36 @@ export function PosScreen({ onOpenAdmin }: Props) {
    * Cart's ± steppers. useCallback'd so CartRow's memo() can actually bail
    * — a fresh function identity each render would fail its shallow prop
    * check and re-render every line in the cart on every cart change. Reads
-   * state only through setLines' updater, so there are no dependencies to
-   * track and the identity is genuinely permanent.
+   * the cart only through setLines' updater and linesRef, so the identity
+   * changes only when the no-stock setting does — not with the cart.
    *
    * Rounded to the line's own unit precision so repeated float steps can't
    * drift a whole-piece item to 2.9999999, and floored at one step —
    * reaching zero would be a removal, and removals go through the
    * supervisor-approved void path instead.
    */
-  const updateQuantity = useCallback((key: string, quantity: number) => {
-    setLines((prev) =>
-      prev.map((l) => {
-        if (l.key !== key) return l;
-        const step = 1 / 10 ** (l.unit?.decimal_places ?? 0);
-        const stepped = Math.max(step, Math.round(quantity / step) * step);
-        return { ...l, quantity: Math.round(stepped * 1e6) / 1e6 };
-      })
-    );
-  }, []);
+  const updateQuantity = useCallback(
+    (key: string, quantity: number) => {
+      // Only raising a quantity can run past the stock on hand.
+      const current = linesRef.current.find((l) => l.key === key);
+      if (current && quantity > current.quantity) {
+        const left = stockLeft(current.product, quantity, key);
+        if (left !== null) {
+          notifyNoStock(current.product, left, current.unit);
+          return;
+        }
+      }
+      setLines((prev) =>
+        prev.map((l) => {
+          if (l.key !== key) return l;
+          const step = 1 / 10 ** (l.unit?.decimal_places ?? 0);
+          const stepped = Math.max(step, Math.round(quantity / step) * step);
+          return { ...l, quantity: Math.round(stepped * 1e6) / 1e6 };
+        })
+      );
+    },
+    [stockLeft, notifyNoStock]
+  );
 
   /**
    * DiscountDialog's confirm. `result.amounts` is keyed by cart line —
@@ -974,10 +1043,10 @@ export function PosScreen({ onOpenAdmin }: Props) {
    * product itself is fetched fresh for its unit and tax rate, the same
    * two things addProduct resolves for a scanned item.
    */
-  async function handleLoadQuote(quote: QuotationDetail) {
+  async function handleLoadQuote(quote: QuotationDetail): Promise<boolean> {
     if (saleStarted) {
       notify('Finish, hold or cancel the current sale before loading a quotation', 'warning');
-      return;
+      return false;
     }
     try {
       const products = await Promise.all(quote.items.map((item) => api.get<Product>(`/products/${item.product_id}`)));
@@ -1011,8 +1080,35 @@ export function PosScreen({ onOpenAdmin }: Props) {
           : `Loaded ${quote.quote_number} (${quotedLines.length} item${quotedLines.length === 1 ? '' : 's'})`,
         quote.is_expired ? 'warning' : 'success'
       );
+      return true;
     } catch (err) {
       notify(err instanceof ApiError ? err.message : 'Could not load that quotation', 'error');
+      return false;
+    }
+  }
+
+  /**
+   * A quotation barcode scanned (or "QT-…" typed) into the product search.
+   * Only on an empty sale — mid-sale the scan is refused rather than
+   * replacing the cart. Looks the number up exactly among the open quotes
+   * of every branch, the same set Load Quotation lists.
+   */
+  async function handleQuoteScan(quoteNumber: string): Promise<boolean> {
+    if (saleStarted) {
+      notify('Finish, hold or cancel the current sale before scanning a quotation', 'warning');
+      return false;
+    }
+    try {
+      const [match] = await api.get<Quotation[]>(`/quotations/pos?per_page=1&quote_number=${encodeURIComponent(quoteNumber)}`);
+      if (!match) {
+        notify(`${quoteNumber} was not found, or it was already paid or cancelled`, 'error');
+        return false;
+      }
+      const detail = await api.get<QuotationDetail>(`/quotations/pos/${match.id}`);
+      return await handleLoadQuote(detail);
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'Quotation lookup failed', 'error');
+      return false;
     }
   }
 
@@ -1273,7 +1369,6 @@ export function PosScreen({ onOpenAdmin }: Props) {
               heldSales={heldSales}
               onResumeHeld={handleResume}
               onDiscardHeld={handleDiscardHeld}
-              onLoadQuote={cashSession ? () => setLoadQuoteOpen(true) : undefined}
               cashSession={cashSession}
               onCloseTerminal={() => setShowCloseRegister(true)}
               canOpenAdmin={ADMIN_NAV_PERMISSIONS.some((p) => hasPermission(p))}
@@ -1363,6 +1458,8 @@ export function PosScreen({ onOpenAdmin }: Props) {
               companyId={user.company_id}
               storeId={storeId}
               onAdd={addProduct}
+              onQuoteScan={handleQuoteScan}
+              onLoadQuote={cashSession ? () => setLoadQuoteOpen(true) : undefined}
               customer={customer}
               card={card}
               onAttachCustomer={(c, k) => {

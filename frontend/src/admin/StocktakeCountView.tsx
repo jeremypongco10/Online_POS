@@ -134,7 +134,7 @@ export function StocktakeCountView({ stocktakeId, onBack }: { stocktakeId: numbe
     api
       .get<Stocktake>(`/stocktakes/${stocktakeId}`)
       .then(setStocktake)
-      .catch((err) => notify(err instanceof ApiError ? err.message : 'Could not load the stocktake', 'error'));
+      .catch((err) => notify(err instanceof ApiError ? err.message : 'Could not load the cycle count', 'error'));
     // notify omitted — see LoadQuoteDialog.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stocktakeId]);
@@ -184,9 +184,9 @@ export function StocktakeCountView({ stocktakeId, onBack }: { stocktakeId: numbe
 
   async function cancelStocktake() {
     if (!stocktake) return;
-    const ok = await confirm('Nothing counted so far will be applied to stock. The stocktake stays on record as cancelled.', {
+    const ok = await confirm('Nothing counted so far will be applied to stock. The cycle count stays on record as cancelled.', {
       title: `Cancel ${stocktake.reference}?`,
-      confirmLabel: 'Cancel stocktake',
+      confirmLabel: 'Cancel cycle count',
       cancelLabel: 'Keep counting',
     });
     if (!ok) return;
@@ -195,7 +195,7 @@ export function StocktakeCountView({ stocktakeId, onBack }: { stocktakeId: numbe
       notify(`${stocktake.reference} cancelled`);
       reload();
     } catch (err) {
-      notify(err instanceof ApiError ? err.message : 'Could not cancel the stocktake', 'error');
+      notify(err instanceof ApiError ? err.message : 'Could not cancel the cycle count', 'error');
     }
   }
 
@@ -290,7 +290,7 @@ export function StocktakeCountView({ stocktakeId, onBack }: { stocktakeId: numbe
   return (
     <div>
       <Button startIcon={<ArrowBackIcon />} onClick={onBack} sx={{ mb: 1.5 }}>
-        All stocktakes
+        All cycle counts
       </Button>
 
       {/* ── Header ─────────────────────────────────────────────── */}
@@ -360,7 +360,7 @@ export function StocktakeCountView({ stocktakeId, onBack }: { stocktakeId: numbe
 
       {stocktake?.status === 'cancelled' && (
         <Alert severity="info" variant="outlined" sx={{ mb: 2 }}>
-          This stocktake was cancelled. Nothing from it was applied to stock.
+          This cycle count was cancelled. Nothing from it was applied to stock.
         </Alert>
       )}
       {stocktake?.status === 'completed' && (
@@ -372,7 +372,8 @@ export function StocktakeCountView({ stocktakeId, onBack }: { stocktakeId: numbe
       {/* ── Scanner ────────────────────────────────────────────── */}
       {counting && (
         <Paper variant="outlined" sx={{ p: 2, borderRadius: '14px', mb: 2 }}>
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ alignItems: { sm: 'center' } }}>
+          {/* Bottom-aligned: the labels sit above the boxes, so centring would line the button up with label + box instead of the box. */}
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ alignItems: { sm: 'flex-end' } }}>
             <TextField
               inputRef={scanRef}
               autoFocus
@@ -412,7 +413,7 @@ export function StocktakeCountView({ stocktakeId, onBack }: { stocktakeId: numbe
               sx={{ width: { sm: 130 } }}
               slotProps={{ htmlInput: { min: 0, step: 'any' } }}
             />
-            <Button variant="contained" onClick={scan} disabled={scanning || !scanCode.trim()} sx={{ minWidth: 100 }}>
+            <Button variant="contained" onClick={scan} disabled={scanning || !scanCode.trim()} sx={{ minWidth: 100, height: 40, flexShrink: 0 }}>
               Add
             </Button>
           </Stack>
@@ -461,7 +462,7 @@ export function StocktakeCountView({ stocktakeId, onBack }: { stocktakeId: numbe
         onPageChange={setPage}
         perPage={perPage}
         onPerPageChange={setPerPage}
-        emptyLabel={filter === 'all' ? 'No products on this stocktake.' : 'Nothing here under this filter.'}
+        emptyLabel={filter === 'all' ? 'No products on this cycle count.' : 'Nothing here under this filter.'}
       />
 
       {counting && stocktake && (
@@ -471,7 +472,7 @@ export function StocktakeCountView({ stocktakeId, onBack }: { stocktakeId: numbe
           sx={{ justifyContent: 'space-between', mt: 2.5, pt: 2, borderTop: '1px solid', borderColor: 'divider' }}
         >
           <Button color="inherit" onClick={cancelStocktake}>
-            Cancel stocktake
+            Cancel cycle count
           </Button>
           <Button variant="contained" color="success" startIcon={<TaskAltOutlinedIcon />} onClick={() => setCompleteOpen(true)}>
             Complete & update stock
@@ -521,7 +522,7 @@ function CompleteDialog({ open, stocktake, onClose, onCompleted }: { open: boole
     try {
       onCompleted(await api.post<Stocktake>(`/stocktakes/${stocktake.id}/complete`, { zero_uncounted: zeroUncounted }));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Could not complete the stocktake');
+      setError(err instanceof ApiError ? err.message : 'Could not complete the cycle count');
     } finally {
       setSaving(false);
     }

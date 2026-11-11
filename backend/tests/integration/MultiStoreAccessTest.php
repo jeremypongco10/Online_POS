@@ -68,7 +68,7 @@ final class MultiStoreAccessTest extends CIUnitTestCase
         $companyAdminRole = $this->makeRole('Company Admin');
         $managerRole = $this->makeRole('Store Manager');
         $cashierRole = $this->makeRole('Cashier');
-        $baggerRole = $this->makeRole('Bagger');
+        $baggerRole = $this->makeRole('Salesman');
 
         $superAdminId = $this->makeUser($superAdminRole, 'superadmin');
         $companyAdminId = $this->makeUser($companyAdminRole, 'companyadmin');

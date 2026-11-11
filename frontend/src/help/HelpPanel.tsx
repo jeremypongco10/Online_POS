@@ -38,6 +38,7 @@ import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined
 import PeopleAltOutlinedIcon from '@mui/icons-material/PeopleAltOutlined';
 import AssignmentReturnOutlinedIcon from '@mui/icons-material/AssignmentReturnOutlined';
 import AssessmentOutlinedIcon from '@mui/icons-material/AssessmentOutlined';
+import QrCodeScannerOutlinedIcon from '@mui/icons-material/QrCodeScannerOutlined';
 import RequestQuoteOutlinedIcon from '@mui/icons-material/RequestQuoteOutlined';
 import { useAuth } from '../auth/AuthContext';
 import { isPhilippineRegime } from '../regional';
@@ -61,6 +62,7 @@ const CATEGORY_ICON: Record<FaqCategory, (size: number) => ReactNode> = {
   Purchasing: (s) => <LocalShippingOutlinedIcon sx={{ fontSize: s }} />,
   Returns: (s) => <AssignmentReturnOutlinedIcon sx={{ fontSize: s }} />,
   Customers: (s) => <PeopleAltOutlinedIcon sx={{ fontSize: s }} />,
+  'Physical Inventory': (s) => <QrCodeScannerOutlinedIcon sx={{ fontSize: s }} />,
   Quotations: (s) => <RequestQuoteOutlinedIcon sx={{ fontSize: s }} />,
   Reports: (s) => <AssessmentOutlinedIcon sx={{ fontSize: s }} />,
   Printing: (s) => <PrintOutlinedIcon sx={{ fontSize: s }} />,

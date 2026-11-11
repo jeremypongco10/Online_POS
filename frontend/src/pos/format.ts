@@ -46,6 +46,7 @@ export const POS_ACTION_TINTS = {
   voidItem: '#ea580c',
   return: '#7c3aed',
   reprint: '#0d9488',
+  quotation: '#4f46e5',
   cancel: '#dc2626',
   shortcuts: '#64748b',
   search: POS_ACCENT,

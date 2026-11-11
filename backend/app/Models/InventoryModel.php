@@ -31,6 +31,26 @@ class InventoryModel extends Model
     }
 
     /**
+     * Sets one branch's minimum stock (reorder level) for a product,
+     * creating the branch's stock row at zero if it has none yet.
+     *
+     * @return array{0: int, 1: float|null} the stock row id and the old level (null when the row is new)
+     */
+    public function setReorderLevel(int $productId, int $storeId, float $level): array
+    {
+        $inventory = $this->forProductAtStore($productId, $storeId);
+        if ($inventory) {
+            $this->update($inventory->id, ['reorder_level' => $level]);
+
+            return [(int) $inventory->id, (float) $inventory->reorder_level];
+        }
+
+        $id = (int) $this->insert(['product_id' => $productId, 'store_id' => $storeId, 'quantity' => 0, 'reorder_level' => $level], true);
+
+        return [$id, null];
+    }
+
+    /**
      * Stock for one product across every store it's stocked at — e.g.
      * Coke: Angeles -> 100, Manila -> 50, Tarlac -> 80. Inventory is
      * store-specific, so this is the natural read for "how much do we

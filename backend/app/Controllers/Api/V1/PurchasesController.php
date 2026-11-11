@@ -21,10 +21,13 @@ use Config\Services;
 /**
  * /api/v1/purchases — purchase orders and their line items.
  *
- * Purchase orders carry no tax: each line is quantity × unit cost, and
- * any `tax_rate_id` a client sends is ignored. The cost a buyer enters
- * is the cost they agreed with the supplier. The tax columns on the
- * tables stay (always 0 / null) so older orders still read correctly.
+ * Tax: a VAT company's orders carry none — each line is quantity × unit
+ * cost, the cost agreed with the supplier. A GST company with tax
+ * switched on (is_bir_registered) has Sales Tax added ON TOP of the
+ * costs, at each product's own tax rate, the way a supplier's invoice
+ * reads: line_total stays quantity × unit cost (before tax), subtotal is
+ * their sum, tax_total the GST and total what's owed. Any
+ * `tax_rate_id` or `prices_include_tax` a client sends is ignored.
  *
  * Lifecycle: draft -[approve]-> approved -[receive]-> received
  * (or cancelled from draft/approved). Receiving is the only state
@@ -116,6 +119,51 @@ class PurchasesController extends BaseCrudController
         $po->items = $this->itemsFor((int) $po->id);
 
         return $this->ok($po);
+    }
+
+    /**
+     * GET /api/v1/purchases/open-lines?store_id=&product_ids=1,2,3&exclude_id=
+     *
+     * The products given that are already on another open order (draft or
+     * approved, not yet received) for the same branch — what the PO form
+     * and the approval step warn about so an item isn't ordered twice.
+     * `exclude_id` leaves out the order being edited or approved itself.
+     * One row per order line: an item on two other orders lists both.
+     */
+    public function openLines()
+    {
+        $storeId = (int) ($this->request->getGet('store_id') ?? 0);
+        $productIds = array_values(array_filter(array_map('intval', explode(',', (string) ($this->request->getGet('product_ids') ?? '')))));
+        if ($storeId <= 0 || $productIds === []) {
+            return $this->ok([]);
+        }
+        $auth = Services::authContext();
+        if (! $auth->canAccessStore($storeId)) {
+            return $this->ok([]);
+        }
+
+        $builder = Database::connect()->table('purchase_order_items poi')
+            ->select('poi.product_id, po.id AS purchase_order_id, po.po_number, po.status, po.order_date, po.expected_date, '
+                . 'poi.quantity, (poi.quantity - COALESCE(poi.received_quantity, 0)) AS outstanding, sup.name AS supplier_name, u.name AS created_by_name', false)
+            ->join('purchase_orders po', 'po.id = poi.purchase_order_id')
+            ->join('suppliers sup', 'sup.id = po.supplier_id', 'left')
+            ->join('users u', 'u.id = po.user_id', 'left')
+            ->where('po.company_id', $auth->companyId)
+            ->where('po.store_id', $storeId)
+            ->whereIn('po.status', [PurchaseOrderModel::STATUS_DRAFT, PurchaseOrderModel::STATUS_APPROVED])
+            ->whereIn('poi.product_id', array_slice($productIds, 0, 500));
+        if ($exclude = (int) ($this->request->getGet('exclude_id') ?? 0)) {
+            $builder->where('po.id !=', $exclude);
+        }
+        $rows = $builder->orderBy('po.id', 'DESC')->get()->getResult();
+        foreach ($rows as $row) {
+            $row->product_id = (int) $row->product_id;
+            $row->purchase_order_id = (int) $row->purchase_order_id;
+            $row->quantity = (float) $row->quantity;
+            $row->outstanding = (float) $row->outstanding;
+        }
+
+        return $this->ok($rows);
     }
 
     /**
@@ -247,7 +295,6 @@ class PurchasesController extends BaseCrudController
         }
 
         $items = $payload['items'] ?? null;
-        $inclusive = (bool) ($payload['prices_include_tax'] ?? false);
         $header = array_intersect_key($payload, array_flip(self::EDITABLE_FIELDS));
 
         if ($error = $this->checkReferences($header)) {
@@ -256,7 +303,7 @@ class PurchasesController extends BaseCrudController
 
         $lines = null;
         if ($items !== null) {
-            $lines = $this->buildLines($items, $inclusive);
+            $lines = $this->buildLines($items);
             if ($lines instanceof ResponseInterface) {
                 return $lines;
             }
@@ -307,7 +354,6 @@ class PurchasesController extends BaseCrudController
     {
         $payload = $this->payload();
         $items = $payload['items'] ?? [];
-        $inclusive = (bool) ($payload['prices_include_tax'] ?? false);
         unset($payload['items'], $payload['prices_include_tax']);
 
         $auth = Services::authContext();
@@ -317,7 +363,7 @@ class PurchasesController extends BaseCrudController
             return $error;
         }
 
-        $lines = $this->buildLines($items, $inclusive);
+        $lines = $this->buildLines($items);
         if ($lines instanceof ResponseInterface) {
             return $lines;
         }
@@ -542,13 +588,15 @@ class PurchasesController extends BaseCrudController
      * Products must belong to the caller's company — a raw product_id from
      * another tenant is rejected rather than silently ordered.
      */
-    private function buildLines($items, bool $inclusive)
+    private function buildLines($items)
     {
         if (! is_array($items) || $items === []) {
             return $this->apiFail('At least one line item is required', 422);
         }
 
         $companyId = Services::authContext()->companyId;
+        $company = model(CompanyModel::class)->find($companyId);
+        $chargesTax = $company !== null && ($company->tax_system ?? 'vat') === 'gst' && (bool) $company->is_bir_registered;
         $taxService = Services::taxService();
         $productModel = model(ProductModel::class);
         $unitModel = model(UnitModel::class);
@@ -576,8 +624,10 @@ class PurchasesController extends BaseCrudController
                 return $this->apiFail("Unit cost for {$product->name} cannot be negative", 422);
             }
 
-            $taxRate = null;
-            $result = $taxService->calculateLine($quantity, $unitCost, 0.0, $taxRate, $inclusive);
+            // Added on top (exclusive), at the product's own rate — a
+            // GST-free product stays GST-free on the order too.
+            $taxRate = $chargesTax && $product->tax_rate_id ? $taxService->resolveRate((int) $product->tax_rate_id) : null;
+            $result = $taxService->calculateLine($quantity, $unitCost, 0.0, $taxRate, false);
 
             $taxResults[] = $result;
             $lineData[] = [
@@ -586,7 +636,7 @@ class PurchasesController extends BaseCrudController
                 'quantity' => $quantity,
                 'unit_cost' => $unitCost,
                 'tax_rate' => $result['rate'],
-                'line_total' => $result['gross_amount'],
+                'line_total' => $result['net_amount'],
             ];
         }
 
@@ -640,6 +690,8 @@ class PurchasesController extends BaseCrudController
             $unit = $product && $product->unit_id ? ($unitsById[(int) $product->unit_id] ?? null) : null;
             $item->product_name = $product->name ?? null;
             $item->product_sku = $product->sku ?? null;
+            // What the line would be taxed at if the draft were saved again — the form's Sales Tax preview.
+            $item->product_tax_rate_id = isset($product->tax_rate_id) ? (int) $product->tax_rate_id : null;
             $item->unit_abbreviation = $unit->abbreviation ?? null;
         }
 

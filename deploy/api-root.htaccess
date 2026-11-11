@@ -1,0 +1,24 @@
+# Goes in the API folder's top level (build.sh copies it in as .htaccess).
+#
+# For a host whose document root is the API folder itself rather than its
+# public/ subfolder (cPanel's default for a new subdomain): every request is
+# passed to public/, so only what public/ serves is reachable — never .env,
+# app/, vendor/ or writable/. With the document root already on public/,
+# this file is never read.
+
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>
+
+# Without mod_rewrite nothing here may be served at all.
+<IfModule !mod_rewrite.c>
+    Require all denied
+</IfModule>
+
+# Belt and braces: hidden files (.env, .git) are refused outright.
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>

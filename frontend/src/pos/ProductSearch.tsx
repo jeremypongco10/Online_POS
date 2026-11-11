@@ -47,6 +47,8 @@ const QUANTITY_PREFIX = /^(\d+(?:\.\d+)?)\s*[x×*]\s*(.+)$/i;
 // so the live search below can bail out while a multiplier is still being
 // entered rather than uselessly searching for the literal text "5*".
 const QUANTITY_PREFIX_STARTED = /^\d+(?:\.\d+)?\s*[x×*]/i;
+/** A quotation number ("QT-000123", the barcode on a printed quote) — handed to onQuoteScan on Enter instead of being looked up as a product. */
+const QUOTE_NUMBER = /^QT-/i;
 
 // A smaller batch than the backend's old 100-per-request cap: the grid now
 // loads more pages as the cashier scrolls (see loadMore below) instead of
@@ -72,6 +74,8 @@ interface Props {
    */
   searchPortalTarget?: HTMLElement | null;
   controlsPortalTarget?: HTMLElement | null;
+  /** Called on Enter with a scanned/typed quotation number (anything starting "QT-"), upper-cased. Resolves true when the quote was loaded, so the field is cleared. */
+  onQuoteScan?: (quoteNumber: string) => Promise<boolean>;
 }
 
 /**
@@ -84,7 +88,7 @@ interface Props {
  * dedicated scan endpoint needed — the trailing icon is a visual
  * affordance for that, not a separate integration.
  */
-export function ProductSearch({ companyId, storeId, onAdd, searchPortalTarget, controlsPortalTarget }: Props) {
+export function ProductSearch({ companyId, storeId, onAdd, searchPortalTarget, controlsPortalTarget, onQuoteScan }: Props) {
   const notify = useSnackbar();
   const [query, setQuery] = useState('');
   const [categoryId, setCategoryId] = useState<number | null>(null);
@@ -222,6 +226,10 @@ export function ProductSearch({ companyId, storeId, onAdd, searchPortalTarget, c
     if (QUANTITY_PREFIX_STARTED.test(trimmed)) {
       return;
     }
+    // Same for a quotation number: it goes to onQuoteScan on Enter.
+    if (onQuoteScan && QUOTE_NUMBER.test(trimmed)) {
+      return;
+    }
 
     /**
      * The debounce is a keystroke throttle, and only a keystroke should
@@ -317,6 +325,7 @@ export function ProductSearch({ companyId, storeId, onAdd, searchPortalTarget, c
     const trimmed = query.trim();
     if (trimmed.length > 0 && trimmed.length < 3) return;
     if (QUANTITY_PREFIX_STARTED.test(trimmed)) return;
+    if (onQuoteScan && QUOTE_NUMBER.test(trimmed)) return;
 
     const requestId = requestIdRef.current;
     const nextPage = page + 1;
@@ -629,6 +638,20 @@ export function ProductSearch({ companyId, storeId, onAdd, searchPortalTarget, c
 
     const raw = query.trim();
     if (!raw || !storeId || scanning) return;
+
+    // A scanned quotation barcode rings up the whole quote (PosScreen's
+    // handleQuoteScan) rather than being looked up as a product.
+    if (onQuoteScan && QUOTE_NUMBER.test(raw)) {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      setScanning(true);
+      try {
+        if (await onQuoteScan(raw.toUpperCase())) setQuery('');
+      } finally {
+        setScanning(false);
+        focusSearch();
+      }
+      return;
+    }
 
     const prefixMatch = raw.match(QUANTITY_PREFIX);
     const quantity = prefixMatch ? parseFloat(prefixMatch[1]) : undefined;

@@ -6,6 +6,7 @@ import { useFormErrors } from './useFormErrors';
 import { Modal } from './Modal';
 import { SearchableSelect } from './SearchableSelect';
 import { PhotoDropzone } from './PhotoDropzone';
+import { BranchMinimumStockFields, useBranchMinimumStock } from './BranchMinimumStock';
 import Grid from '@mui/material/Grid';
 import TextField from '@mui/material/TextField';
 import Checkbox from '@mui/material/Checkbox';
@@ -62,6 +63,18 @@ export function ProductEditModal({ product, categories, units, taxes, onClose, o
   const [saving, setSaving] = useState(false);
   const [imageUploading, setImageUploading] = useState(false);
   const { fieldErrors, formError, clearErrors, clearField, reportError } = useFormErrors();
+  const branches = useBranchMinimumStock(product?.id ?? null, product !== null, '0');
+  const branchValues = branches.rows.map((r) => Number(r.value));
+
+  // When every branch has the same level, show it in "Minimum Stock" so the
+  // field matches what the branches actually use.
+  useEffect(() => {
+    if (branchValues.length > 0 && branchValues.every((v) => v === branchValues[0])) {
+      setForm((f) => (Number(f.minimum_stock) === branchValues[0] ? f : { ...f, minimum_stock: String(branchValues[0]) }));
+    }
+    // Only when the branches load, not on every keystroke.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [branches.rows.length, product?.id]);
 
   // Re-populate the form every time a (different, or freshly re-opened)
   // product comes in — product is also the thing that drives `open` below,
@@ -138,6 +151,11 @@ export function ProductEditModal({ product, categories, units, taxes, onClose, o
 
     try {
       const updated = await api.put<Product>(`/products/${product.id}`, payload);
+      try {
+        await branches.save(product.id);
+      } catch {
+        notify("Product saved, but the branches' minimum stock didn't save. Try again.", 'error');
+      }
       onSaved(updated);
       onClose();
       notify('Product updated');
@@ -254,10 +272,11 @@ export function ProductEditModal({ product, categories, units, taxes, onClose, o
               value={form.minimum_stock}
               onChange={(e) => {
                 setForm({ ...form, minimum_stock: e.target.value });
+                branches.setAll(e.target.value);
                 clearField('minimum_stock');
               }}
               error={!!fieldErrors?.minimum_stock}
-              helperText={fieldErrors?.minimum_stock}
+              helperText={fieldErrors?.minimum_stock ?? (branches.rows.length > 1 ? 'Sets every branch — change one below' : undefined)}
             />
           </Grid>
           <Grid size={{ xs: 12, sm: 6 }}>
@@ -272,6 +291,11 @@ export function ProductEditModal({ product, categories, units, taxes, onClose, o
               label="Track Inventory"
             />
           </Grid>
+          {branches.rows.length > 1 && (
+            <Grid size={{ xs: 12 }}>
+              <BranchMinimumStockFields rows={branches.rows} onChange={branches.setValue} />
+            </Grid>
+          )}
 
           {formError && (
             <Grid size={{ xs: 12 }}>

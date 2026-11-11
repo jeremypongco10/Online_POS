@@ -1,10 +1,11 @@
 import { assetUrl } from '../api/client';
 import type { QuotationDetail } from '../api/types';
 import { formatMoney } from '../pos/format';
-import { currencySymbol, formatDate, formatDateTime, taxLabel } from '../regional';
+import { currencySymbol, formatDate, formatDateTime, taxLineLabel } from '../regional';
 import { formatQty, num } from './purchaseOrderUtils';
 import { QUOTE_STATUS_META } from './quotationUtils';
 import { escapeHtml, printHtml } from './printDocument';
+import { poBarcodeSvg } from './barcodeSvg';
 
 const esc = escapeHtml;
 
@@ -23,7 +24,19 @@ export function buildQuotationHtml(quote: QuotationDetail, currency: string | nu
   const status = quote.is_expired ? 'Expired' : QUOTE_STATUS_META[quote.status].label;
   const watermark = quote.status === 'draft' ? 'DRAFT' : quote.status === 'cancelled' ? 'CANCELLED' : quote.is_expired ? 'EXPIRED' : '';
   const logo = company?.logo_path ? `<img class="logo" src="${esc(assetUrl(company.logo_path))}" alt="">` : '';
-  const tax = taxLabel(taxSystem);
+  const tax = taxLineLabel(taxSystem);
+  // Scanned at the POS to ring the quote up (ProductSearch's QT- handling).
+  // Only an open quote gets one — a converted or cancelled quote can't be
+  // loaded, so a barcode on it would only invite a failed scan.
+  const scannable = quote.status === 'draft' || quote.status === 'sent';
+  let barcode = '';
+  if (scannable) {
+    try {
+      barcode = `<div class="barcode">${poBarcodeSvg(quote.quote_number)}</div>`;
+    } catch {
+      barcode = '';
+    }
+  }
 
   const hasDiscount = quote.items.some((item) => num(item.discount) > 0);
   const rows = quote.items
@@ -69,6 +82,8 @@ export function buildQuotationHtml(quote: QuotationDetail, currency: string | nu
   .doc { text-align: right; }
   .doc .title { font-size: 22px; font-weight: 800; letter-spacing: .04em; margin: 0; }
   .doc .number { font-family: Consolas, "Courier New", monospace; font-size: 15px; font-weight: 700; margin-top: 4px; }
+  .doc .barcode { margin-top: 8px; line-height: 0; }
+  .doc .barcode svg { display: inline-block; max-width: 220px; height: auto; }
   .badge { display: inline-block; margin-top: 6px; padding: 2px 10px; border-radius: 999px; border: 1px solid #1c2430; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
   .meta { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin: 14px 0; border: 1px solid #d5dbe3; border-radius: 6px; overflow: hidden; }
   .meta div { padding: 7px 10px; border-right: 1px solid #d5dbe3; }
@@ -123,6 +138,7 @@ export function buildQuotationHtml(quote: QuotationDetail, currency: string | nu
       <p class="title">QUOTATION</p>
       <div class="number">${esc(quote.quote_number)}</div>
       <span class="badge">${esc(status)}</span>
+      ${barcode}
     </div>
   </div>
 

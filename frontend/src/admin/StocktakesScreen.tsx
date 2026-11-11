@@ -157,7 +157,7 @@ export function StocktakesScreen() {
   const columns: Column<Stocktake>[] = [
     {
       key: 'reference',
-      label: 'Stocktake',
+      label: 'Cycle count',
       sortKey: 'reference',
       render: (s) => (
         <Box>
@@ -223,21 +223,21 @@ export function StocktakesScreen() {
     <div>
       <Stack direction={{ xs: 'column', sm: 'row' }} sx={{ justifyContent: 'space-between', alignItems: { sm: 'center' }, gap: 1.5, mb: 2 }}>
         <Box>
-          <Typography sx={{ fontWeight: 800, fontSize: 18 }}>Stocktake</Typography>
+          <Typography sx={{ fontWeight: 800, fontSize: 18 }}>Cycle Count</Typography>
           <Typography variant="body2" color="text.secondary">
             Count what's on the shelves, see where it differs from the system, and correct the stock in one go.
           </Typography>
         </Box>
         {canAdjust && (
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setStartOpen(true)}>
-            Start a stocktake
+            Start a cycle count
           </Button>
         )}
       </Stack>
 
       <StatCards
         cards={[
-          { label: 'Stocktakes', value: summary ? String(summary.stocktakes) : '–', color: 'text.primary', icon: <FactCheckOutlinedIcon sx={{ fontSize: 18 }} /> },
+          { label: 'Cycle counts', value: summary ? String(summary.stocktakes) : '–', color: 'text.primary', icon: <FactCheckOutlinedIcon sx={{ fontSize: 18 }} /> },
           { label: 'Units added', value: summary ? `+${formatQty(summary.units_added)}` : '–', color: 'success.main', icon: <SouthWestIcon sx={{ fontSize: 18 }} /> },
           { label: 'Units removed', value: summary ? `−${formatQty(summary.units_removed)}` : '–', color: 'error.main', icon: <NorthEastIcon sx={{ fontSize: 18 }} /> },
         ]}
@@ -286,7 +286,7 @@ export function StocktakesScreen() {
         onPerPageChange={setPerPage}
         sort={sort}
         onSortChange={setSort}
-        emptyLabel={filtersActive ? 'No stocktakes match these filters.' : 'No stocktakes yet. Click "Start a stocktake" to count a branch.'}
+        emptyLabel={filtersActive ? 'No cycle counts match these filters.' : 'No cycle counts yet. Click "Start a cycle count" to count a branch.'}
         rowActions={(s) => (
           <Tooltip title={s.status === 'in_progress' && canAdjust ? 'Continue counting' : 'Open'}>
             <IconButton size="small" aria-label={`Open ${s.reference}`} onClick={() => setOpenId(s.id)}>
@@ -344,7 +344,7 @@ function StartStocktakeDialog({ open, stores, onClose, onStarted }: { open: bool
       notify(`${created.reference} started with ${created.total_items} item${created.total_items === 1 ? '' : 's'} to count`);
       onStarted(created);
     } catch (err) {
-      reportError(err, 'Could not start the stocktake');
+      reportError(err, 'Could not start the cycle count');
     } finally {
       setSaving(false);
     }
@@ -353,7 +353,7 @@ function StartStocktakeDialog({ open, stores, onClose, onStarted }: { open: bool
   const parentName = (c: Category) => (c.parent_id ? categories?.find((p) => p.id === c.parent_id)?.name : null);
 
   return (
-    <Modal open={open} title="Start a stocktake" onClose={onClose} compact>
+    <Modal open={open} title="Start a cycle count" onClose={onClose} compact>
       <form
         noValidate
         onSubmit={(e) => {

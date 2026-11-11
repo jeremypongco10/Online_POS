@@ -168,9 +168,9 @@ export function PeopleReportsScreen() {
             },
           ] as ReportColumn<unknown>[],
           exportExtra: [
-            { key: 'item_void_amount', label: 'Item voids (₱)', kind: 'money' },
-            { key: 'cancel_amount', label: 'Cancelled (₱)', kind: 'money' },
-            { key: 'sale_void_amount', label: 'Voided sales (₱)', kind: 'money' },
+            { key: 'item_void_amount', label: 'Item voids', kind: 'money' },
+            { key: 'cancel_amount', label: 'Cancelled', kind: 'money' },
+            { key: 'sale_void_amount', label: 'Voided sales', kind: 'money' },
             { key: 'approved', label: 'Supervisor-approved', kind: 'number' },
           ] as ReportColumn<unknown>[],
           totals: {

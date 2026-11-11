@@ -53,7 +53,7 @@ class UserStoreModel extends Model
     }
 
     /**
-     * Active users with the "Bagger" role who are assigned to this store —
+     * Active users with the "Salesman" role (formerly "Bagger") who are assigned to this store —
      * what the POS shows when a cashier needs to pick a bagger for a sale.
      * Roles are company-scoped, so this matches by role name within the
      * store's own company rather than a global role_id.
@@ -84,7 +84,7 @@ class UserStoreModel extends Model
             ->join('roles r', 'r.id = u.role_id')
             ->join('stores s', 's.id = us.store_id')
             ->where('u.is_active', 1)
-            ->where('r.name', 'Bagger')
+            ->where('r.name', 'Salesman')
             ->where('r.company_id = s.company_id', null, false);
     }
 

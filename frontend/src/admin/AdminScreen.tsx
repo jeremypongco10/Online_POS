@@ -2,6 +2,7 @@ import { AdminLayout, type AdminSection } from './AdminLayout';
 import { DashboardBody } from '../dashboard/DashboardScreen';
 import { CatalogScreen } from './CatalogScreen';
 import { InventoryScreen } from './InventoryScreen';
+import { PhysicalInventoryScreen } from './physicalInventory/PhysicalInventoryScreen';
 import { PurchasingScreen } from './PurchasingScreen';
 import { CustomersScreen } from './CustomersScreen';
 import { QuotationsScreen } from './QuotationsScreen';
@@ -12,7 +13,7 @@ import { ReportsScreen } from './ReportsScreen';
 import { SettingsScreen } from './SettingsScreen';
 import { useRouteState } from '../routing';
 
-const SECTIONS: AdminSection[] = ['dashboard', 'products', 'inventory', 'purchasing', 'customers', 'quotations', 'returns', 'cash', 'team', 'reports', 'settings'];
+const SECTIONS: AdminSection[] = ['dashboard', 'products', 'inventory', 'physical-inventory', 'purchasing', 'customers', 'quotations', 'returns', 'cash', 'team', 'reports', 'settings'];
 
 interface Props {
   onBackToPos: () => void;
@@ -56,6 +57,7 @@ export function AdminScreen({ onBackToPos }: Props) {
       {section === 'dashboard' && <DashboardBody onNavigate={setSection} onNavigateTab={goToSectionTab} onBackToPos={onBackToPos} />}
       {section === 'products' && <CatalogScreen />}
       {section === 'inventory' && <InventoryScreen />}
+      {section === 'physical-inventory' && <PhysicalInventoryScreen />}
       {section === 'purchasing' && <PurchasingScreen />}
       {section === 'customers' && <CustomersScreen />}
       {section === 'quotations' && <QuotationsScreen />}

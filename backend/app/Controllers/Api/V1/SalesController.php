@@ -295,13 +295,13 @@ class SalesController extends BaseCrudController
             $bagger = model(UserModel::class)->find((int) $payload['bagger_id']);
 
             if (! $bagger) {
-                return $this->apiFail('bagger_id does not exist', 422);
+                return $this->apiFail('Selected salesman does not exist', 422);
             }
             if (! (bool) $bagger->is_active) {
-                return $this->apiFail('Selected bagger is not active', 422);
+                return $this->apiFail('Selected salesman is not active', 422);
             }
             if (! model(UserStoreModel::class)->isEligibleBagger((int) $payload['bagger_id'], (int) $payload['store_id'])) {
-                return $this->apiFail('Selected bagger does not have the Bagger role at this store', 422);
+                return $this->apiFail('Selected salesman does not have the Salesman role at this store', 422);
             }
         } else {
             $payload['bagger_id'] = null;
@@ -531,7 +531,7 @@ class SalesController extends BaseCrudController
             $payload['discount_id_number'] = null;
         }
 
-        // --- Stock is never a reason to refuse a sale ---
+        // --- Stock, by default, is never a reason to refuse a sale ---
         // The goods are physically at the counter; the system's count is
         // what's behind (a delivery not yet received, a miscount). Refusing
         // here only failed the sale at Pay with the customer waiting. The
@@ -539,6 +539,28 @@ class SalesController extends BaseCrudController
         // negative below — which puts it on the low-stock list (quantity at
         // or below its reorder level) so someone recounts or receives it.
         // Transfers still check stock: you can't send what you don't have.
+        //
+        // A company that keeps its counts accurate can turn that off
+        // (companies.allow_zero_stock_sales = 0, Settings → Security):
+        // then a tracked item sold past what this branch has on hand —
+        // all of its lines on the sale together — refuses the sale.
+        if ($company !== null && ! (bool) ($company->allow_zero_stock_sales ?? 1)) {
+            $wanted = [];
+            foreach ($lineData as $line) {
+                $product = $line['product_id'] !== null ? ($productsById[$line['product_id']] ?? null) : null;
+                if ($product && (bool) $product->track_inventory) {
+                    $wanted[(int) $line['product_id']] = ($wanted[(int) $line['product_id']] ?? 0) + (float) $line['quantity'];
+                }
+            }
+            foreach ($wanted as $productId => $qty) {
+                $onHand = (float) ($inventoryModel->forProductAtStore($productId, (int) $payload['store_id'])->quantity ?? 0);
+                if (! $inventoryCalc->hasSufficientStock($onHand, $qty)) {
+                    $left = $onHand > 0 ? rtrim(rtrim(number_format($onHand, 4, '.', ''), '0'), '.') . ' left' : 'none left';
+
+                    return $this->apiFail("Not enough stock for {$productsById[$productId]->name}: {$left} at this branch. Selling items with no stock is turned off in Settings → Security.", 422);
+                }
+            }
+        }
 
         // --- Calculate subtotal / apply discount / calculate tax / calculate total ---
         $summary = $taxService->summarize($taxResults);
@@ -1037,6 +1059,9 @@ class SalesController extends BaseCrudController
             'require_cancel_approval' => $company === null || (bool) $company->require_cancel_approval,
             'require_return_approval' => $company === null || (bool) ($company->require_return_approval ?? 1),
             'require_charge_approval' => $company === null || (bool) ($company->require_charge_approval ?? 1),
+            // Unlike the approvals, not a control that fails closed: the
+            // server refuses the sale itself when this is off.
+            'allow_zero_stock_sales' => $company === null || (bool) ($company->allow_zero_stock_sales ?? 1),
         ]);
     }
 

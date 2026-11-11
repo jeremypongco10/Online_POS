@@ -22,13 +22,27 @@ class JwtService
         $this->config = config(AuthConfig::class);
     }
 
-    public function issueAccessToken(int $userId, int $companyId, ?int $roleId, array $permissions): string
+    /**
+     * When a sign-in made at $authTime must end: `ends` is when the app
+     * signs out, `hard` is the backstop no token outlives.
+     *
+     * @return array{ends: int, hard: int}
+     */
+    public function sessionLimits(int $authTime): array
+    {
+        $ends = $authTime + $this->config->sessionMaxTTL;
+
+        return ['ends' => $ends, 'hard' => $ends + $this->config->sessionGraceTTL];
+    }
+
+    public function issueAccessToken(int $userId, int $companyId, ?int $roleId, array $permissions, ?int $authTime = null): string
     {
         $now = time();
+        $hard = $this->sessionLimits($authTime ?? $now)['hard'];
 
         $payload = [
             'iat' => $now,
-            'exp' => $now + $this->config->accessTokenTTL,
+            'exp' => min($now + $this->config->accessTokenTTL, $hard),
             'jti' => $this->newJti(),
             'sub' => $userId,
             'type' => 'access',
@@ -40,16 +54,25 @@ class JwtService
         return JWT::encode($payload, $this->config->jwtSecret, $this->config->jwtAlgo);
     }
 
-    public function issueRefreshToken(int $userId): string
+    /**
+     * $authTime is when the password was entered; a refreshed token keeps
+     * the original one, so refreshing never stretches the session.
+     */
+    public function issueRefreshToken(int $userId, ?int $authTime = null): string
     {
         $now = time();
+        $authTime ??= $now;
+        $limits = $this->sessionLimits($authTime);
 
         $payload = [
             'iat' => $now,
-            'exp' => $now + $this->config->refreshTokenTTL,
+            'exp' => min($now + $this->config->refreshTokenTTL, $limits['hard']),
             'jti' => $this->newJti(),
             'sub' => $userId,
             'type' => 'refresh',
+            'auth_time' => $authTime,
+            // Read by the app to sign out on time (see sessionTimeout.ts).
+            'session_ends' => $limits['ends'],
         ];
 
         return JWT::encode($payload, $this->config->jwtSecret, $this->config->jwtAlgo);

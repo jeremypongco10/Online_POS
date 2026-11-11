@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { api } from '../api/client';
-import type { ProductWithStorePrice, PurchaseOrder, Store } from '../api/types';
+import type { ProductWithStorePrice, PurchaseOrder, Store, TaxRate } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { useFormErrors } from './useFormErrors';
 import { Modal } from './Modal';
 import { SearchableSelect } from './SearchableSelect';
 import { SupplierPicker, type SupplierOption } from './SupplierPicker';
 import { formatMoney } from '../pos/format';
-import { currencySymbol } from '../regional';
-import { formatQty, lineAmount, num, type PoFormValues, type PoLineDraft } from './purchaseOrderUtils';
+import { currencySymbol, taxLineLabel } from '../regional';
+import { formatQty, lineAmount, lineTax, num, poChargesTax, type PoFormValues, type PoLineDraft } from './purchaseOrderUtils';
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Grid from '@mui/material/Grid';
@@ -34,6 +34,7 @@ import AddShoppingCartOutlinedIcon from '@mui/icons-material/AddShoppingCartOutl
 import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined';
 import PersonOutlineOutlinedIcon from '@mui/icons-material/PersonOutlineOutlined';
 import { storeLabel } from '../storeLabel';
+import { OpenOrderNote, OpenOrdersAlert, useOpenPoLines } from './openPoLines';
 
 interface Props {
   open: boolean;
@@ -91,6 +92,18 @@ export function PurchaseOrderForm({ open, poId, poNumber, initial, stores, onClo
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
+  // GST with tax on: Sales Tax goes on top of the costs, at each
+  // product's own rate — the rates are loaded to preview it here.
+  const chargesTax = poChargesTax(user);
+  const [taxRates, setTaxRates] = useState<Record<number, number>>({});
+  useEffect(() => {
+    if (!open || !chargesTax) return;
+    api
+      .get<TaxRate[]>('/taxes?per_page=100')
+      .then((rows) => setTaxRates(Object.fromEntries(rows.map((r) => [r.id, num(r.rate)]))))
+      .catch(() => setTaxRates({}));
+  }, [open, chargesTax]);
+
   useEffect(() => {
     if (open) {
       setValues(initial);
@@ -140,8 +153,15 @@ export function PurchaseOrderForm({ open, poId, poNumber, initial, stores, onClo
   }, [query, values.store_id]);
 
 
+  // Items already on another open order for this branch (not this one).
+  const overlaps = useOpenPoLines(open ? values.store_id : null, values.lines.map((l) => l.product_id), poId);
+
   const amounts = values.lines.map((l) => lineAmount(num(l.quantity), num(l.unit_cost)));
-  const total = amounts.reduce((s, a) => s + a, 0);
+  const subtotal = amounts.reduce((s, a) => s + a, 0);
+  const taxTotal = chargesTax
+    ? values.lines.reduce((s, l, i) => s + (l.tax_rate_id ? lineTax(amounts[i], taxRates[l.tax_rate_id] ?? 0) : 0), 0)
+    : 0;
+  const total = subtotal + taxTotal;
   const units = values.lines.reduce((s, l) => s + num(l.quantity), 0);
 
   const lineInvalid = (l: PoLineDraft) => !(num(l.quantity) > 0) || num(l.unit_cost) < 0 || l.unit_cost.trim() === '';
@@ -179,6 +199,7 @@ export function PurchaseOrderForm({ open, poId, poNumber, initial, stores, onClo
             sku: p.sku,
             quantity: '1',
             unit_cost: p.cost_price !== null && p.cost_price !== undefined ? formatQty(p.cost_price) : '',
+            tax_rate_id: p.tax_rate_id,
           },
         ],
       };
@@ -485,6 +506,7 @@ export function PurchaseOrderForm({ open, poId, poNumber, initial, stores, onClo
                             <Typography variant="caption" color="text.secondary">
                               {line.sku}
                             </Typography>
+                            <OpenOrderNote lines={overlaps.get(line.product_id)} />
                           </TableCell>
                           <TableCell>
                             <TextField
@@ -506,7 +528,7 @@ export function PurchaseOrderForm({ open, poId, poNumber, initial, stores, onClo
                               onChange={(e) => updateLine(i, { unit_cost: e.target.value })}
                               slotProps={{
                                 htmlInput: { min: 0, step: 'any', 'aria-label': `Unit cost for ${line.name}` },
-                                input: { startAdornment: <InputAdornment position="start">{symbol}</InputAdornment> },
+                                input: { startAdornment: symbol ? <InputAdornment position="start">{symbol}</InputAdornment> : undefined },
                               }}
                             />
                           </TableCell>
@@ -546,6 +568,28 @@ export function PurchaseOrderForm({ open, poId, poNumber, initial, stores, onClo
                     </Typography>
                     <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{formatQty(units)}</Typography>
                   </Stack>
+                  {chargesTax && (
+                    <>
+                      <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
+                        <Typography variant="body2" color="text.secondary">
+                          Subtotal
+                        </Typography>
+                        <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                          {symbol}
+                          {formatMoney(subtotal)}
+                        </Typography>
+                      </Stack>
+                      <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'baseline', pb: 1, mb: 1, borderBottom: '1px solid', borderColor: 'divider' }}>
+                        <Typography variant="body2" color="text.secondary">
+                          {taxLineLabel(user?.tax_system)}
+                        </Typography>
+                        <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                          {symbol}
+                          {formatMoney(taxTotal)}
+                        </Typography>
+                      </Stack>
+                    </>
+                  )}
                   <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
                     <Typography sx={{ fontWeight: 800 }}>Total</Typography>
                     <Typography sx={{ fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>
@@ -558,6 +602,7 @@ export function PurchaseOrderForm({ open, poId, poNumber, initial, stores, onClo
             )}
           </Paper>
 
+          <OpenOrdersAlert overlaps={overlaps} action="saving" />
           {triedSubmit && hasInvalidLine && <Alert severity="warning">Every item needs a quantity above zero and a unit cost (0 is allowed for free goods).</Alert>}
           {formError && <Alert severity="error">{formError}</Alert>}
 

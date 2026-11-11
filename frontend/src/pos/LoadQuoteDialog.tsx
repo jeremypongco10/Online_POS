@@ -37,9 +37,10 @@ interface Props {
  * Finds an open (draft or sent) quotation to ring up. Lists the most
  * recent ones straight away and narrows as the cashier types a quote
  * number or the customer's name or phone — a scanned or typed full
- * number matches the same way. Scoped to the cashier's branches by the
- * server (QuotationsController::applyScope), so a customer can pick up a
- * quote at any branch the cashier works at.
+ * number matches the same way. Lists open quotes from every branch of
+ * the company (QuotationsController::posIndex), so a customer can pay for
+ * a quote at whichever branch they go to; ones from elsewhere are labelled
+ * with their branch.
  */
 export function LoadQuoteDialog({ open, storeId, onClose, onLoad }: Props) {
   const notify = useSnackbar();
@@ -58,7 +59,7 @@ export function LoadQuoteDialog({ open, storeId, onClose, onLoad }: Props) {
     timer.current = setTimeout(
       () => {
         api
-          .get<Quotation[]>(`/quotations?open=1&per_page=20&sort=-created_at${q ? `&q=${encodeURIComponent(q)}` : ''}`)
+          .get<Quotation[]>(`/quotations/pos?per_page=20&sort=-created_at${q ? `&q=${encodeURIComponent(q)}` : ''}`)
           .then(setResults)
           .catch(() => {
             setResults([]);
@@ -85,7 +86,7 @@ export function LoadQuoteDialog({ open, storeId, onClose, onLoad }: Props) {
     if (loadingId !== null) return;
     setLoadingId(quote.id);
     try {
-      const detail = await api.get<QuotationDetail>(`/quotations/${quote.id}`);
+      const detail = await api.get<QuotationDetail>(`/quotations/pos/${quote.id}`);
       onLoad(detail);
       setQuery('');
     } catch (err) {

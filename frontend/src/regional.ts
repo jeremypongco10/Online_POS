@@ -57,13 +57,16 @@ export const CURRENCIES: Currency[] = [
 export const DEFAULT_CURRENCY = 'PHP';
 
 /**
- * Falls back to the code itself rather than to a peso sign. A company
- * set to a currency this list doesn't carry is better served by seeing
- * "SEK 1,200.00" than by being told its money is pesos.
+ * The prefix written before every amount on screen, on receipts and on
+ * printed documents — deliberately none: amounts show as plain numbers
+ * ("1,200.00"), whatever the currency. Every money figure in the app
+ * goes through this, so it's the one place to bring a symbol back.
+ * Callers rendering an adornment or label around it should skip it when
+ * empty. The currency itself is still named where it's chosen
+ * (Settings → Tax, from CURRENCIES[].symbol).
  */
-export function currencySymbol(code: string | null | undefined): string {
-  if (!code) return '₱';
-  return CURRENCIES.find((c) => c.code === code.toUpperCase())?.symbol ?? code.toUpperCase();
+export function currencySymbol(_code?: string | null): string {
+  return '';
 }
 
 export function currencyName(code: string | null | undefined): string {
@@ -157,6 +160,14 @@ export function isPhilippineRegime(value: string | null | undefined): boolean {
 /** "VAT" or "GST" — the word every tax label on screen and on a receipt is built from. */
 export function taxLabel(value: string | null | undefined): string {
   return TAX_SYSTEMS[taxSystemOf(value)].label;
+}
+
+/**
+ * The tax line on a receipt, quotation or purchase order: "VAT" under
+ * Philippine VAT, "Sales Tax" under GST.
+ */
+export function taxLineLabel(value: string | null | undefined): string {
+  return taxSystemOf(value) === 'gst' ? 'Sales Tax' : taxLabel(value);
 }
 
 /** Whether the Philippine BIR line indicators and VAT breakdown should be printed at all. */

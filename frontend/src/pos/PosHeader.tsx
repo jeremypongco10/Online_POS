@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import ShoppingCartIcon from '@mui/icons-material/ShoppingCart';
+import logoDark from '../assets/logo-dark.png';
 import StorefrontOutlinedIcon from '@mui/icons-material/StorefrontOutlined';
 import { POS_HEADER_BG } from './format';
 
@@ -78,17 +78,12 @@ export function PosHeader({ actions, storeName, searchSlotRef, controlsSlotRef }
       {/* Branding. Hidden below md: on a phone the search field is the
           only thing on this bar worth the width, and a logo would take
           most of what's left. */}
-      <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', flexShrink: 0, display: { xs: 'none', md: 'flex' } }}>
-        <ShoppingCartIcon sx={{ color: '#fff', fontSize: 24 }} />
-        <Box sx={{ lineHeight: 1 }}>
-          <Typography sx={{ color: '#fff', fontWeight: 800, fontSize: 16, letterSpacing: '-0.02em', lineHeight: 1.1 }}>
-            Execute IT
-          </Typography>
-          <Typography sx={{ color: 'rgba(255,255,255,0.55)', fontWeight: 700, fontSize: 8.5, letterSpacing: '0.18em' }}>
-            POS SYSTEM
-          </Typography>
-        </Box>
-      </Stack>
+      <Box
+        component="img"
+        src={logoDark}
+        alt="Execute POS Systems"
+        sx={{ height: 30, width: 'auto', flexShrink: 0, display: { xs: 'none', md: 'block' } }}
+      />
 
       {/* The search field portals in here. minWidth:0 so it can give up
           width to the fixed-size items either side rather than pushing

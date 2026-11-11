@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { canAccessPos } from './auth/posAccess';
+import { useSessionTimeout } from './auth/sessionTimeout';
 import { ConfirmProvider } from './ConfirmDialog';
 import { SnackbarProvider } from './Snackbar';
 import { Login } from './Login';
@@ -15,8 +16,9 @@ type View = 'pos' | 'admin';
 const VIEWS: View[] = ['pos', 'admin'];
 
 function Gate() {
-  const { user, loading } = useAuth();
+  const { user, loading, endSession } = useAuth();
   const [view, setView] = useRouteState<View>(0, VIEWS, 'pos', (v) => (v === 'pos' ? '/' : `/${v}`));
+  useSessionTimeout(user !== null, user !== null && view === 'pos' && canAccessPos(user), endSession);
 
   // Applies once per login, not on every render — otherwise clicking
   // "Back to POS" from the Back Office would immediately bounce a

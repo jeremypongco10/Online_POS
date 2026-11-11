@@ -216,6 +216,90 @@ final class QuotationFlowTest extends CIUnitTestCase
         ])->assertStatus(422);
     }
 
+    public function testPosFindsAndConvertsAQuoteFromAnotherBranch(): void
+    {
+        $quote = $this->createQuote();
+
+        // A cashier assigned only to a second branch.
+        $db = \Config\Database::connect();
+        $otherStoreId = (int) model(StoreModel::class)->insert(['company_id' => $this->companyId, 'name' => 'Other', 'code' => 'QT-OTHER-' . bin2hex(random_bytes(3))], true);
+        $db->table('user_stores')->insert(['user_id' => $this->userId, 'store_id' => $otherStoreId]);
+
+        try {
+            // The Back Office list stays branch-scoped…
+            $this->assertCount(0, $this->data($this->as($this->cashierToken)->get('/api/v1/quotations?open=1')));
+            $this->as($this->cashierToken)->get("/api/v1/quotations/{$quote['id']}")->assertStatus(404);
+
+            // …but the POS lookups see every branch's open quotes.
+            $listed = $this->data($this->as($this->cashierToken)->get('/api/v1/quotations/pos?q=' . $quote['quote_number']));
+            $this->assertCount(1, $listed);
+            $this->assertSame('Main', $listed[0]['store_name']);
+            // The POS barcode scan looks the number up exactly.
+            $scanned = $this->data($this->as($this->cashierToken)->get('/api/v1/quotations/pos?quote_number=' . $quote['quote_number']));
+            $this->assertSame([$quote['id']], array_map('intval', array_column($scanned, 'id')));
+            $this->assertCount(0, $this->data($this->as($this->cashierToken)->get('/api/v1/quotations/pos?quote_number=QT-999999')));
+            $detail = $this->data($this->as($this->cashierToken)->get("/api/v1/quotations/pos/{$quote['id']}"));
+            $this->assertCount(2, $detail['items']);
+
+            $db->table('sales')->insert([
+                'company_id' => $this->companyId, 'store_id' => $otherStoreId, 'register_id' => $this->registerId,
+                'user_id' => $this->userId, 'invoice_number' => 'INV-QT-X', 'status' => 'completed',
+                'sale_date' => date('Y-m-d H:i:s'), 'total' => 264,
+            ]);
+            $saleId = (int) $db->insertID();
+            $this->as($this->cashierToken)->post("/api/v1/quotations/{$quote['id']}/convert", ['sale_id' => $saleId])->assertStatus(200);
+
+            // Converted quotes drop out of the POS list.
+            $this->assertCount(0, $this->data($this->as($this->cashierToken)->get('/api/v1/quotations/pos?q=' . $quote['quote_number'])));
+            $this->as($this->cashierToken)->get("/api/v1/quotations/pos/{$quote['id']}")->assertStatus(404);
+        } finally {
+            $db->table('sales')->where('store_id', $otherStoreId)->delete();
+            $db->table('user_stores')->where('user_id', $this->userId)->delete();
+            $db->table('stores')->where('id', $otherStoreId)->delete();
+        }
+    }
+
+    public function testReportShowsHowEachQuoteEnded(): void
+    {
+        $db = \Config\Database::connect();
+        $converted = $this->createQuote();
+        $cancelled = $this->createQuote();
+        $expired = $this->createQuote();
+        $open = $this->createQuote();
+
+        $db->table('quotations')->where('id', $converted['id'])->update(['quote_date' => date('Y-m-d', strtotime('-2 days'))]);
+        $db->table('sales')->insert([
+            'company_id' => $this->companyId, 'store_id' => $this->storeId, 'register_id' => $this->registerId,
+            'user_id' => $this->userId, 'invoice_number' => 'INV-QT-R', 'status' => 'completed',
+            'sale_date' => date('Y-m-d H:i:s'), 'total' => 250,
+        ]);
+        $saleId = (int) $db->insertID();
+        $this->as($this->cashierToken)->post("/api/v1/quotations/{$converted['id']}/convert", ['sale_id' => $saleId])->assertStatus(200);
+        $this->as($this->managerToken)->post("/api/v1/quotations/{$cancelled['id']}/cancel")->assertStatus(200);
+        $db->table('quotations')->where('id', $expired['id'])->update(['quote_date' => date('Y-m-d', strtotime('-20 days')), 'valid_until' => date('Y-m-d', strtotime('-5 days'))]);
+
+        $reportToken = (new JwtService())->issueAccessToken($this->userId, $this->companyId, $this->roleId, ['reports.view']);
+        $this->as($this->cashierToken)->get('/api/v1/reports/quotations')->assertStatus(403);
+
+        $rows = array_column($this->data($this->as($reportToken)->get('/api/v1/reports/quotations')), null, 'id');
+        $this->assertCount(4, $rows);
+        $this->assertSame('converted', $rows[$converted['id']]['outcome']);
+        $this->assertSame('INV-QT-R', $rows[$converted['id']]['invoice_number']);
+        $this->assertEqualsWithDelta(250.0, $rows[$converted['id']]['sale_total'], 0.001);
+        $this->assertSame(2, $rows[$converted['id']]['days_to_convert']);
+        $this->assertNull($rows[$converted['id']]['sale_store_name'], 'Paid at the branch that quoted it.');
+        $this->assertSame('cancelled', $rows[$cancelled['id']]['outcome']);
+        $this->assertSame('expired', $rows[$expired['id']]['outcome']);
+        $this->assertSame('open', $rows[$open['id']]['outcome']);
+        $this->assertSame('Quote Tester', $rows[$open['id']]['created_by_name']);
+        $this->assertSame(2, $rows[$open['id']]['item_count']);
+
+        // Dated by quote date: the 20-day-old expired quote falls outside the last week.
+        $recent = $this->data($this->as($reportToken)->get('/api/v1/reports/quotations?from=' . date('Y-m-d', strtotime('-7 days')) . '&to=' . date('Y-m-d')));
+        $this->assertNotContains($expired['id'], array_column($recent, 'id'));
+        $this->assertCount(3, $recent);
+    }
+
     public function testDraftCanBeDeleted(): void
     {
         $quote = $this->createQuote();

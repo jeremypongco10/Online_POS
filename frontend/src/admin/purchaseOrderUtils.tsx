@@ -52,9 +52,23 @@ export function isOverdue(po: Pick<PurchaseOrder, 'status' | 'expected_date'>): 
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-/** Purchase orders carry no tax, so a line is simply quantity × unit cost — the same sum the server saves. */
+/** A line is quantity × unit cost, before any tax — the same sum the server saves as line_total. */
 export function lineAmount(quantity: number, unitCost: number): number {
   return round2(quantity * unitCost);
+}
+
+/**
+ * Whether a purchase order adds Sales Tax on top of its costs: a GST
+ * company with tax switched on. Mirrors PurchasesController::buildLines;
+ * a VAT company's orders carry no tax.
+ */
+export function poChargesTax(user: { tax_system: string; tax_enabled?: boolean } | null | undefined): boolean {
+  return user?.tax_system === 'gst' && user.tax_enabled !== false;
+}
+
+/** Sales Tax on one line at `ratePercent`, added on top — rounded per line like the server. */
+export function lineTax(amount: number, ratePercent: number): number {
+  return round2((amount * ratePercent) / 100);
 }
 
 export function num(value: string | number | null | undefined): number {
@@ -73,6 +87,8 @@ export interface PoLineDraft {
   sku: string;
   quantity: string;
   unit_cost: string;
+  /** The product's tax rate — previews the Sales Tax the server will add. */
+  tax_rate_id?: number | null;
 }
 
 export interface PoFormValues {

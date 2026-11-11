@@ -56,6 +56,9 @@ class ConfigurationResetService
             // Both keep their branch with ON DELETE RESTRICT; their lines go with them.
             $db->table('stocktakes')->whereIn('store_id', $storeIds)->delete();
             $db->table('quotations')->whereIn('store_id', $storeIds)->delete();
+            // Counts before the bins they reference (RESTRICT), then the bins.
+            $db->table('physical_inventories')->whereIn('store_id', $storeIds)->delete();
+            $db->table('bin_locations')->whereIn('store_id', $storeIds)->delete();
             $db->table('inventory')->whereIn('store_id', $storeIds)->delete();
             $db->table('store_product_prices')->whereIn('store_id', $storeIds)->delete();
             $db->table('user_stores')->whereIn('store_id', $storeIds)->delete();
@@ -102,6 +105,7 @@ class ConfigurationResetService
             'require_return_approval' => 1,
             'require_charge_approval' => 1,
             'require_manual_discount_approval' => 1,
+            'allow_zero_stock_sales' => 1,
             'default_regular_discount_percent' => null,
             'default_promo_discount_percent' => null,
             'default_employee_discount_percent' => null,

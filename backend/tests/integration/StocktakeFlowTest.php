@@ -118,7 +118,7 @@ final class StocktakeFlowTest extends CIUnitTestCase
     public function testStartListsTrackedProductsAndOnlyOneRunsPerBranch(): void
     {
         $stocktake = $this->start();
-        $this->assertSame('ST-000001', $stocktake['reference']);
+        $this->assertSame('CC-000001', $stocktake['reference']);
         $this->assertSame(3, $stocktake['total_items'], 'Untracked products are not counted.');
 
         $this->as()->post('/api/v1/stocktakes', ['store_id' => $this->storeId])->assertStatus(422);
@@ -127,7 +127,7 @@ final class StocktakeFlowTest extends CIUnitTestCase
         $this->as()->post("/api/v1/stocktakes/{$stocktake['id']}/cancel")->assertStatus(200);
         $byCategory = $this->start(['category_id' => $this->categoryId]);
         $this->assertSame(1, $byCategory['total_items']);
-        $this->assertSame('ST-000002', $byCategory['reference']);
+        $this->assertSame('CC-000002', $byCategory['reference']);
     }
 
     public function testCountingThenCompletingKeepsSalesMadeAfterTheCount(): void

@@ -22,7 +22,6 @@ import ArrowBackOutlinedIcon from '@mui/icons-material/ArrowBackOutlined';
 import LogoutOutlinedIcon from '@mui/icons-material/LogoutOutlined';
 import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined';
 import BluetoothOutlinedIcon from '@mui/icons-material/BluetoothOutlined';
-import RequestQuoteOutlinedIcon from '@mui/icons-material/RequestQuoteOutlined';
 import BluetoothConnectedOutlinedIcon from '@mui/icons-material/BluetoothConnectedOutlined';
 import { SearchableSelect } from '../admin/SearchableSelect';
 import { ThemeToggle } from '../ThemeToggle';
@@ -52,8 +51,6 @@ interface Props {
   heldSales: HeldSale[];
   onResumeHeld: (held: HeldSale) => void;
   onDiscardHeld: (id: string) => void;
-  /** Opens LoadQuoteDialog. Absent while there's no open drawer to ring a quote up on. */
-  onLoadQuote?: () => void;
   cashSession: CashSession | null;
   onCloseTerminal: () => void;
   canOpenAdmin: boolean;
@@ -83,7 +80,6 @@ export function AccountMenu({
   heldSales,
   onResumeHeld,
   onDiscardHeld,
-  onLoadQuote,
   cashSession,
   onCloseTerminal,
   canOpenAdmin,
@@ -326,18 +322,6 @@ export function AccountMenu({
             >
               Lock Screen
             </Button>
-            {onLoadQuote && (
-              <Button
-                startIcon={<RequestQuoteOutlinedIcon fontSize="small" />}
-                onClick={() => {
-                  onLoadQuote();
-                  close();
-                }}
-                sx={{ justifyContent: 'flex-start', color: 'text.secondary' }}
-              >
-                Load Quotation
-              </Button>
-            )}
             {cashSession && (
               <Button
                 startIcon={<PowerSettingsNewOutlinedIcon fontSize="small" />}

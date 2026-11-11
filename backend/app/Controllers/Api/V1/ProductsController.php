@@ -5,6 +5,7 @@ namespace App\Controllers\Api\V1;
 use App\Controllers\Api\BaseCrudController;
 use App\Libraries\TaxService;
 use App\Models\CategoryModel;
+use App\Models\InventoryModel;
 use App\Models\ProductDiscountEligibilityModel;
 use App\Models\ProductModel;
 use App\Models\StoreModel;
@@ -666,6 +667,98 @@ class ProductsController extends BaseCrudController
         ]);
 
         return $this->prices($id);
+    }
+
+    /**
+     * GET /api/v1/products/{id}/minimum-stock
+     * The product's minimum stock at each branch the caller can see. A
+     * branch that has never stocked it has no level of its own yet and
+     * uses the product's minimum_stock (has_level = false): the value its
+     * stock row starts with, and what the stock screens fall back to.
+     */
+    public function minimumStock($id = null)
+    {
+        $product = $this->applyScope()->find($id);
+        if ($product === null) {
+            return $this->notFound();
+        }
+
+        $auth = Services::authContext();
+        $stores = model(StoreModel::class)->where('company_id', $auth->companyId);
+        if ($auth->allowedStoreIds !== null) {
+            $stores->whereIn('id', $auth->allowedStoreIds ?: [0]);
+        }
+        $levels = [];
+        foreach (model(InventoryModel::class)->where('product_id', (int) $id)->findAll() as $row) {
+            $levels[(int) $row->store_id] = $row->reorder_level;
+        }
+
+        $rows = [];
+        foreach ($stores->orderBy('name')->findAll() as $store) {
+            $own = $levels[(int) $store->id] ?? null;
+            $rows[] = [
+                'store_id' => (int) $store->id,
+                'store_name' => $store->name,
+                'store_code' => $store->code,
+                'is_active' => (int) $store->is_active,
+                'minimum_stock' => $own ?? $product->minimum_stock,
+                'has_level' => $own !== null,
+            ];
+        }
+
+        return $this->ok($rows);
+    }
+
+    /**
+     * PUT /api/v1/products/{id}/minimum-stock  body: { levels: [{ store_id, minimum_stock }] }
+     * Sets the product's minimum stock at the listed branches (others are
+     * left alone). The same per-branch level Inventory's reorder level
+     * sets, here set from the product form.
+     */
+    public function updateMinimumStock($id = null)
+    {
+        $product = $this->applyScope()->find($id);
+        if ($product === null) {
+            return $this->notFound();
+        }
+
+        $entries = ($this->request->getJSON(true) ?? [])['levels'] ?? null;
+        if (! is_array($entries) || $entries === []) {
+            return $this->apiFail('levels must be a non-empty array', 422);
+        }
+
+        $auth = Services::authContext();
+        $storeIds = array_map('intval', model(StoreModel::class)->where('company_id', $auth->companyId)->findColumn('id') ?: []);
+        if ($auth->allowedStoreIds !== null) {
+            $storeIds = array_values(array_intersect($storeIds, array_map('intval', $auth->allowedStoreIds)));
+        }
+
+        foreach ($entries as $i => $entry) {
+            $rules = [
+                'store_id' => ['label' => 'Branch', 'rules' => 'required|is_natural_no_zero'],
+                'minimum_stock' => ['label' => 'Minimum stock', 'rules' => 'required|decimal|greater_than_equal_to[0]'],
+            ];
+            if (! $this->validateData(is_array($entry) ? $entry : [], $rules)) {
+                return $this->validationFail(["levels.$i" => $this->validator->getErrors()]);
+            }
+            if (! in_array((int) $entry['store_id'], $storeIds, true)) {
+                return $this->apiFail("Unknown store_id at levels.$i", 422);
+            }
+        }
+
+        $inventoryModel = model(InventoryModel::class);
+        $changes = [];
+        foreach ($entries as $entry) {
+            $level = (float) $entry['minimum_stock'];
+            [, $old] = $inventoryModel->setReorderLevel((int) $id, (int) $entry['store_id'], $level);
+            $changes[] = ['store_id' => (int) $entry['store_id'], 'old' => $old, 'new' => $level];
+        }
+
+        Services::auditLogger()->log('update', 'Product Minimum Stock', (int) $id, $product->name, [
+            'minimum_stock' => ['old' => null, 'new' => $changes],
+        ]);
+
+        return $this->minimumStock($id);
     }
 
     /**

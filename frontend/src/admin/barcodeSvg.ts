@@ -1,8 +1,9 @@
 import JsBarcode from 'jsbarcode';
 
 /**
- * A PO number as Code 128 SVG markup, for the printed PO. Code 128
- * because it encodes letters, digits and the dash in "PO-000123", and
+ * A document number as Code 128 SVG markup, for the printed PO and
+ * quotation. Code 128 because it encodes letters, digits and the dash in
+ * "PO-000123" / "QT-000123", and
  * every handheld scanner reads it out of the box. Rendered into a
  * detached element, so the text goes in as a DOM text node, never as
  * parsed markup.

@@ -29,7 +29,9 @@ for u in "$POS_URL" "$API_URL"; do
 done
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-OUT="$ROOT/deploy/out"
+# OUT_DIR: deploy.sh builds each site into its own folder so it never
+# touches deploy/out (the live site's hand-upload package).
+OUT="${OUT_DIR:-$ROOT/deploy/out}"
 STAGE="$OUT/stage"
 
 echo "== 1/3 Frontend: building for $API_URL/api/v1"
@@ -69,6 +71,10 @@ for d in cache logs session uploads debugbar; do
 done
 [[ -f "$ROOT/backend/writable/.htaccess" ]] && cp "$ROOT/backend/writable/.htaccess" "$API_STAGE/writable/"
 [[ -f "$ROOT/backend/writable/index.html" ]] && cp "$ROOT/backend/writable/index.html" "$API_STAGE/writable/"
+# Lets the API work with its document root on the folder itself (cPanel's
+# default for a new subdomain) as well as on public/: passes every request
+# into public/ so .env, app/ and writable/ are never served.
+cp "$ROOT/deploy/api-root.htaccess" "$API_STAGE/.htaccess"
 # This PC's uploaded logos and product photos don't belong on a clean install.
 rm -rf "$API_STAGE/public/uploads"
 mkdir -p "$API_STAGE/public/uploads/companies" "$API_STAGE/public/uploads/products"

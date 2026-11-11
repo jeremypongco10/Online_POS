@@ -215,11 +215,11 @@ class StocktakesController extends BaseCrudController
         $db->transComplete();
 
         if ($db->transStatus() === false) {
-            return $this->apiFail('Failed to start the stocktake', 500);
+            return $this->apiFail('Failed to start the cycle count', 500);
         }
 
         $stocktake = $this->model->find($stocktakeId);
-        Services::auditLogger()->log('create', 'Stocktake', (int) $stocktakeId, $stocktake->reference, [
+        Services::auditLogger()->log('create', 'Cycle Count', (int) $stocktakeId, $stocktake->reference, [
             'store_id' => ['old' => null, 'new' => $storeId],
             'items' => ['old' => null, 'new' => count($productIds)],
         ]);
@@ -306,19 +306,21 @@ class StocktakesController extends BaseCrudController
 
         $items = $itemModel->where('stocktake_id', $stocktake->id)->findAll();
         if (! $zeroUncounted && ! array_filter($items, static fn ($i) => $i->counted_quantity !== null)) {
-            return $this->apiFail('Nothing has been counted yet. Count at least one item, or cancel the stocktake.', 422);
+            return $this->apiFail('Nothing has been counted yet. Count at least one item, or cancel the cycle count.', 422);
         }
 
         $unitByProduct = [];
+        $minimumByProduct = [];
         $productIds = array_map(static fn ($i) => (int) $i->product_id, $items);
         foreach (array_chunk($productIds, 500) as $chunk) {
-            foreach (model(ProductModel::class)->select('id, unit_id')->whereIn('id', $chunk)->findAll() as $p) {
+            foreach (model(ProductModel::class)->select('id, unit_id, minimum_stock')->whereIn('id', $chunk)->findAll() as $p) {
                 $unitByProduct[(int) $p->id] = $p->unit_id !== null ? (int) $p->unit_id : null;
+                $minimumByProduct[(int) $p->id] = (float) ($p->minimum_stock ?? 0);
             }
         }
 
         $storeId = (int) $stocktake->store_id;
-        $note = "Stocktake {$stocktake->reference}";
+        $note = "Cycle count {$stocktake->reference}";
         $now = date('Y-m-d H:i:s');
         $adjustedLines = 0;
         $unitsAdded = 0.0;
@@ -351,7 +353,7 @@ class StocktakesController extends BaseCrudController
             }
 
             if (! $inventory) {
-                $inventoryId = $inventoryModel->insert(['product_id' => $productId, 'store_id' => $storeId, 'quantity' => $delta, 'reorder_level' => 0], true);
+                $inventoryId = $inventoryModel->insert(['product_id' => $productId, 'store_id' => $storeId, 'quantity' => $delta, 'reorder_level' => $minimumByProduct[$productId] ?? 0], true);
                 $balance = $delta;
             } else {
                 $inventoryId = (int) $inventory->id;
@@ -389,10 +391,10 @@ class StocktakesController extends BaseCrudController
         $db->transComplete();
 
         if ($db->transStatus() === false) {
-            return $this->apiFail('Failed to complete the stocktake', 500);
+            return $this->apiFail('Failed to complete the cycle count', 500);
         }
 
-        Services::auditLogger()->log('complete', 'Stocktake', (int) $stocktake->id, $stocktake->reference, [
+        Services::auditLogger()->log('complete', 'Cycle Count', (int) $stocktake->id, $stocktake->reference, [
             'status' => ['old' => $stocktake->status, 'new' => StocktakeModel::STATUS_COMPLETED],
             'adjusted_lines' => ['old' => null, 'new' => $adjustedLines],
             'zero_uncounted' => ['old' => null, 'new' => $zeroUncounted],
@@ -405,7 +407,7 @@ class StocktakesController extends BaseCrudController
             'units_removed' => round($unitsRemoved, 4),
         ];
 
-        return $this->ok($after, 'Stocktake completed');
+        return $this->ok($after, 'Cycle count completed');
     }
 
     /** POST /api/v1/stocktakes/{id}/cancel — in progress only; nothing is posted. */
@@ -418,13 +420,13 @@ class StocktakesController extends BaseCrudController
 
         $this->model->update($stocktake->id, ['status' => StocktakeModel::STATUS_CANCELLED, 'cancelled_at' => date('Y-m-d H:i:s')]);
 
-        Services::auditLogger()->log('cancel', 'Stocktake', (int) $stocktake->id, $stocktake->reference, [
+        Services::auditLogger()->log('cancel', 'Cycle Count', (int) $stocktake->id, $stocktake->reference, [
             'status' => ['old' => $stocktake->status, 'new' => StocktakeModel::STATUS_CANCELLED],
         ]);
 
         [$after] = $this->withNames([$this->model->find($stocktake->id)]);
 
-        return $this->ok($after, 'Stocktake cancelled');
+        return $this->ok($after, 'Cycle count cancelled');
     }
 
     /** The stocktake, if the caller can see it and it is still being counted; otherwise the error response. */
@@ -435,7 +437,7 @@ class StocktakesController extends BaseCrudController
             return $this->notFound();
         }
         if ($stocktake->status !== StocktakeModel::STATUS_IN_PROGRESS) {
-            return $this->apiFail("This stocktake is already {$stocktake->status}", 422);
+            return $this->apiFail("This cycle count is already {$stocktake->status}", 422);
         }
 
         return $stocktake;
@@ -513,7 +515,7 @@ class StocktakesController extends BaseCrudController
         return $row;
     }
 
-    /** ST-000001, … one sequence per company — see QuotationsController::nextQuoteNumber for why this isn't in invoice_sequences. */
+    /** CC-000001, … one sequence per company — see QuotationsController::nextQuoteNumber for why this isn't in invoice_sequences. */
     private function nextReference(int $companyId): string
     {
         $db = Database::connect();
@@ -524,11 +526,11 @@ class StocktakesController extends BaseCrudController
         $last = $db->table('stocktakes')
             ->selectMax('reference', 'last_reference')
             ->where('company_id', $companyId)
-            ->like('reference', 'ST-', 'after')
+            ->like('reference', 'CC-', 'after')
             ->get()->getFirstRow();
         $next = $last && $last->last_reference ? ((int) substr($last->last_reference, 3)) + 1 : 1;
 
-        return 'ST-' . str_pad((string) $next, 6, '0', STR_PAD_LEFT);
+        return 'CC-' . str_pad((string) $next, 6, '0', STR_PAD_LEFT);
     }
 
     /** Adds store/category/people names and the counting progress to each row. */

@@ -56,6 +56,7 @@ function toFormValues(po: PurchaseOrderDetail, asCopy: boolean): PoFormValues {
       sku: item.product_sku ?? '',
       quantity: formatQty(item.quantity),
       unit_cost: formatQty(item.unit_cost),
+      tax_rate_id: item.product_tax_rate_id ?? null,
     })),
   };
 }

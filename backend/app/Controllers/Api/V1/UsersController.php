@@ -98,7 +98,7 @@ class UsersController extends BaseCrudController
      * which only drives whether the form asks for a store up front —
      * this list is the one that's actually enforced.
      */
-    private const SINGLE_STORE_ROLES = ['Store Admin', 'Cashier', 'Cashier Supervisor', 'Bagger'];
+    private const SINGLE_STORE_ROLES = ['Store Admin', 'Cashier', 'Cashier Supervisor', 'Salesman'];
 
     private function roleRequiresExactlyOneStore(?int $roleId): bool
     {
@@ -140,7 +140,7 @@ class UsersController extends BaseCrudController
 
         $role = model(RoleModel::class)->find($roleId);
 
-        return $role !== null && $role->name === 'Bagger';
+        return $role !== null && $role->name === 'Salesman';
     }
 
     /**

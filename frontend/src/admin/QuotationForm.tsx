@@ -533,7 +533,7 @@ export function QuotationForm({ open, quoteId, quoteNumber, initial, stores, onC
                               onChange={(e) => updateLine(i, { unit_price: e.target.value })}
                               slotProps={{
                                 htmlInput: { min: 0, step: 'any', 'aria-label': `Unit price for ${line.name}` },
-                                input: { startAdornment: <InputAdornment position="start">{symbol}</InputAdornment> },
+                                input: { startAdornment: symbol ? <InputAdornment position="start">{symbol}</InputAdornment> : undefined },
                               }}
                             />
                           </TableCell>
@@ -547,7 +547,7 @@ export function QuotationForm({ open, quoteId, quoteNumber, initial, stores, onC
                               onChange={(e) => updateLine(i, { discount: e.target.value })}
                               slotProps={{
                                 htmlInput: { min: 0, step: 'any', 'aria-label': `Discount for ${line.name}` },
-                                input: { startAdornment: <InputAdornment position="start">{symbol}</InputAdornment> },
+                                input: { startAdornment: symbol ? <InputAdornment position="start">{symbol}</InputAdornment> : undefined },
                               }}
                             />
                           </TableCell>

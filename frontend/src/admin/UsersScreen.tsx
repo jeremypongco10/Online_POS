@@ -171,7 +171,7 @@ export function UsersScreen() {
   // leave one of them assigned to anything other than exactly one store,
   // so the form requires it too rather than letting the request
   // round-trip just to find out. Mirrors UsersController::SINGLE_STORE_ROLES.
-  const SINGLE_STORE_ROLES = ['Store Admin', 'Cashier', 'Cashier Supervisor', 'Bagger'];
+  const SINGLE_STORE_ROLES = ['Store Admin', 'Cashier', 'Cashier Supervisor', 'Salesman'];
   const roleRequiresOneStore = (roleId: string) => SINGLE_STORE_ROLES.includes(roles.find((r) => String(r.id) === roleId)?.name ?? '');
   const creatingSingleStoreRole = roleRequiresOneStore(createForm.role_id);
   // The other end: these roles always reach every store, so there's no
@@ -184,7 +184,7 @@ export function UsersScreen() {
   // an already-logged-in cashier (see the POS's BaggerPanel) — so this is
   // the one role Add User doesn't force a password for. Mirrors
   // UsersController::create()'s own roleIsBagger() check.
-  const creatingBaggerRole = roles.find((r) => String(r.id) === createForm.role_id)?.name === 'Bagger';
+  const creatingBaggerRole = roles.find((r) => String(r.id) === createForm.role_id)?.name === 'Salesman';
 
   function openCreate() {
     setCreateForm(EMPTY_CREATE);
@@ -573,7 +573,7 @@ export function UsersScreen() {
               )}
               <Grid size={{ xs: 12 }}>
                 <TextField
-                  label={creatingBaggerRole ? 'Password (min 8 characters) — optional for Bagger' : 'Password (min 8 characters)'}
+                  label={creatingBaggerRole ? 'Password (min 8 characters) — optional for Salesman' : 'Password (min 8 characters)'}
                   type="password"
                   fullWidth
                   value={createForm.password}
@@ -584,7 +584,7 @@ export function UsersScreen() {
                   error={!!fieldErrors?.password}
                   helperText={
                     fieldErrors?.password ??
-                    (creatingBaggerRole ? 'Baggers are picked from a list by a cashier — they never sign in themselves.' : undefined)
+                    (creatingBaggerRole ? 'Salesmen are picked from a list by a cashier — they never sign in themselves.' : undefined)
                   }
                   slotProps={{ htmlInput: { minLength: 8 } }}
                   required={!creatingBaggerRole}

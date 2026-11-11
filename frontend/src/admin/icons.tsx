@@ -124,3 +124,14 @@ export const IconCash = (p: SVGProps<SVGSVGElement>) => (
     <path d="M18 12h.01" />
   </Icon>
 );
+
+/** A scanner frame around a barcode — Physical Inventory. */
+export const IconScan = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M3 7V5a2 2 0 012-2h2" />
+    <path d="M17 3h2a2 2 0 012 2v2" />
+    <path d="M21 17v2a2 2 0 01-2 2h-2" />
+    <path d="M7 21H5a2 2 0 01-2-2v-2" />
+    <path d="M8 8v8M11 8v8M14 8v8M17 8v8" />
+  </Icon>
+);

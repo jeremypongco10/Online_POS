@@ -713,11 +713,11 @@ export function PaymentPanel({ open, onClose, total, disabled, submitting, check
                   slotProps={{
                     htmlInput: { min: 0, step: 0.01, style: { textAlign: 'right' } },
                     input: {
-                      startAdornment: (
+                      startAdornment: symbol ? (
                         <InputAdornment position="start">
                           <Typography sx={{ fontSize: 22, fontWeight: 700, color: 'text.secondary' }}>{symbol}</Typography>
                         </InputAdornment>
-                      ),
+                      ) : undefined,
                     },
                   }}
                   sx={{

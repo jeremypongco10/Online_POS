@@ -69,6 +69,32 @@ class QuotationsController extends BaseCrudController
     }
 
     /**
+     * GET /api/v1/quotations/pos — open quotes for the POS's Load Quotation,
+     * from EVERY branch of the company, not just the cashier's own: a
+     * customer may pay for a quote at whichever branch they go to. Read-only
+     * apart from convert(), and it carries nothing a cashier can't already
+     * see on a receipt. The Back Office list (index) stays branch-scoped.
+     */
+    public function posIndex()
+    {
+        $scope = $this->companyScope()->whereIn('status', QuotationModel::OPEN_STATUSES);
+        $result = $this->listResource($scope, ['quote_number'], $this->allowedSorts, $this->searchableFields, $this->defaultSort);
+
+        return $this->ok($this->withNames($result['data']), '', $result['meta']);
+    }
+
+    /** GET /api/v1/quotations/pos/{id} — one open quote with its lines, company-wide like posIndex(). */
+    public function posShow($id = null)
+    {
+        $quote = $this->companyScope()->whereIn('status', QuotationModel::OPEN_STATUSES)->find($id);
+        if (! $quote) {
+            return $this->notFound();
+        }
+
+        return $this->ok($this->detail($quote));
+    }
+
+    /**
      * GET /api/v1/quotations/{id} — the quote plus everything its detail
      * view, printed copy and the POS need: company letterhead, branch,
      * who prepared it, the sale it became, and its line items.
@@ -80,6 +106,17 @@ class QuotationsController extends BaseCrudController
             return $this->notFound();
         }
 
+        return $this->ok($this->detail($quote));
+    }
+
+    /** The caller's company only, whatever branches they're assigned to — see posIndex(). */
+    private function companyScope()
+    {
+        return $this->model->where('company_id', Services::authContext()->companyId);
+    }
+
+    private function detail(object $quote): object
+    {
         [$quote] = $this->withNames([$quote]);
 
         $store = model(StoreModel::class)->find($quote->store_id);
@@ -114,7 +151,7 @@ class QuotationsController extends BaseCrudController
         ] : null;
         $quote->items = $this->itemsFor((int) $quote->id);
 
-        return $this->ok($quote);
+        return $quote;
     }
 
     /** GET /api/v1/quotations/summary — count and value per status, plus how many open quotes have expired. */
@@ -326,7 +363,8 @@ class QuotationsController extends BaseCrudController
      */
     public function convert($id = null)
     {
-        $quote = $this->applyScope()->find($id);
+        // Company-wide, like the POS lookups: the sale may be at any branch.
+        $quote = $this->companyScope()->find($id);
         if (! $quote) {
             return $this->notFound();
         }

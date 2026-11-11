@@ -6,7 +6,7 @@ import { useConfirm } from '../ConfirmDialog';
 import { useSnackbar } from '../Snackbar';
 import { Modal } from './Modal';
 import { formatMoney } from '../pos/format';
-import { currencySymbol, formatDate, formatDateTime, taxLabel } from '../regional';
+import { currencySymbol, formatDate, formatDateTime, taxLineLabel } from '../regional';
 import { formatQty, num } from './purchaseOrderUtils';
 import { isOpenQuote } from './quotationUtils';
 import { QuoteStatusChip } from './QuoteStatusChip';
@@ -89,7 +89,7 @@ export function QuotationDetailModal({ quoteId, onClose, onChanged, onEdit, onDu
   const notify = useSnackbar();
   const currency = user?.currency;
   const symbol = currencySymbol(currency);
-  const tax = taxLabel(user?.tax_system);
+  const tax = taxLineLabel(user?.tax_system);
   const canManage = hasPermission('quotations.manage');
 
   const [quote, setQuote] = useState<QuotationDetail | null>(null);
@@ -225,7 +225,7 @@ export function QuotationDetailModal({ quoteId, onClose, onChanged, onEdit, onDu
           {open && !quote.is_expired && (
             <Alert severity="info" variant="outlined">
               {quote.status === 'draft' ? 'Next step: print or save it as PDF for the customer, then mark it as sent. ' : ''}
-              When the customer is ready to buy, the cashier opens "Load Quotation" in the POS account menu and picks {quote.quote_number}. It goes
+              When the customer is ready to buy, the cashier scans the barcode on the printed quote, or taps Quotation at the POS and picks {quote.quote_number}. It goes
               into the cart at these prices.
             </Alert>
           )}

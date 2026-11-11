@@ -121,7 +121,7 @@ export function BaggerPanel({ storeId, bagger, onSelect }: Props) {
             </Avatar>
             <Box sx={{ flex: 1, minWidth: 0 }}>
               <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600 }}>
-                Assigned bagger
+                Assigned salesman
               </Typography>
               <Typography variant="h6" sx={{ fontWeight: 700, lineHeight: 1.25 }} noWrap title={bagger.name}>
                 {bagger.name}
@@ -142,7 +142,7 @@ export function BaggerPanel({ storeId, bagger, onSelect }: Props) {
               <DetailRow icon={<PhoneIphoneOutlinedIcon fontSize="small" />} label="Phone" value={bagger.phone} />
             )}
             <Typography variant="caption" sx={{ color: 'text.secondary', pt: 0.5 }}>
-              Credited on this sale's receipt and in bagger performance reports.
+              Credited on this sale's receipt and in the sales-by-salesman report.
             </Typography>
           </Stack>
         </Paper>
@@ -163,7 +163,7 @@ export function BaggerPanel({ storeId, bagger, onSelect }: Props) {
             <Inventory2OutlinedIcon />
           </Avatar>
           <Typography variant="body1" sx={{ fontWeight: 700 }}>
-            No bagger assigned
+            No salesman assigned
           </Typography>
           <Typography variant="caption" sx={{ color: 'text.secondary' }}>
             Optional — pick someone below to credit them for this sale.
@@ -173,7 +173,7 @@ export function BaggerPanel({ storeId, bagger, onSelect }: Props) {
 
       <Stack spacing={1}>
         <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-          <Typography sx={sectionLabelSx}>Available baggers</Typography>
+          <Typography sx={sectionLabelSx}>Available salesmen</Typography>
           {baggers.length > 0 && (
             <Chip
               size="small"
@@ -208,7 +208,7 @@ export function BaggerPanel({ storeId, bagger, onSelect }: Props) {
 
         {loading ? (
           <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-            Loading baggers…
+            Loading salesmen…
           </Typography>
         ) : baggers.length === 0 ? (
           <Stack
@@ -217,12 +217,12 @@ export function BaggerPanel({ storeId, bagger, onSelect }: Props) {
           >
             <PersonOffOutlinedIcon fontSize="small" sx={{ color: 'text.disabled' }} />
             <Typography variant="body2" sx={{ fontWeight: 600 }}>
-              {storeId ? 'No baggers at this store' : 'No store selected'}
+              {storeId ? 'No salesmen at this store' : 'No store selected'}
             </Typography>
             <Typography variant="caption" sx={{ color: 'text.secondary' }}>
               {storeId
-                ? 'Someone with the Bagger role has to be assigned to this store first.'
-                : 'Pick a store before assigning a bagger.'}
+                ? 'Someone with the Salesman role has to be assigned to this store first.'
+                : 'Pick a store before assigning a salesman.'}
             </Typography>
           </Stack>
         ) : (
@@ -236,7 +236,7 @@ export function BaggerPanel({ storeId, bagger, onSelect }: Props) {
                     <PersonOffOutlinedIcon sx={{ fontSize: 18 }} />
                   </Avatar>
                   <Typography variant="body2" sx={{ fontWeight: 600, color: 'text.secondary' }}>
-                    No bagger
+                    No salesman
                   </Typography>
                 </ListItemButton>
               )}
@@ -288,7 +288,7 @@ export function BaggerPanel({ storeId, bagger, onSelect }: Props) {
               {visible.length === 0 && (
                 <Box sx={{ px: 2, py: 2 }}>
                   <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                    No baggers match “{filter.trim()}”.
+                    No salesmen match “{filter.trim()}”.
                   </Typography>
                 </Box>
               )}

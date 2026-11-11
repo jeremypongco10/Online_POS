@@ -326,7 +326,7 @@ function RecordMovementForm({ sessionId, symbol, onRecorded }: { sessionId: numb
           type="number"
           value={amountText}
           onChange={(e) => setAmountText(e.target.value)}
-          slotProps={{ htmlInput: { min: 0, step: 'any' }, input: { startAdornment: <InputAdornment position="start">{symbol}</InputAdornment> } }}
+          slotProps={{ htmlInput: { min: 0, step: 'any' }, input: { startAdornment: symbol ? <InputAdornment position="start">{symbol}</InputAdornment> : undefined } }}
           sx={{ width: 150 }}
         />
         <TextField

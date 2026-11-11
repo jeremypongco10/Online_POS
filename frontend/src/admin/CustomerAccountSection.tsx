@@ -180,7 +180,7 @@ export function CustomerAccountSection({ customerId, onChanged }: Props) {
               type="number"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              slotProps={{ htmlInput: { min: 0, step: 'any' }, input: { startAdornment: <InputAdornment position="start">{symbol}</InputAdornment> } }}
+              slotProps={{ htmlInput: { min: 0, step: 'any' }, input: { startAdornment: symbol ? <InputAdornment position="start">{symbol}</InputAdornment> : undefined } }}
               sx={{ flex: 1 }}
             />
             <TextField select size="small" label="Paid by" value={method} onChange={(e) => setMethod(e.target.value)} sx={{ width: 140 }}>
@@ -219,7 +219,7 @@ export function CustomerAccountSection({ customerId, onChanged }: Props) {
               type="number"
               value={limitText}
               onChange={(e) => setLimitText(e.target.value)}
-              slotProps={{ htmlInput: { min: 0, step: 'any' }, input: { startAdornment: <InputAdornment position="start">{symbol}</InputAdornment> } }}
+              slotProps={{ htmlInput: { min: 0, step: 'any' }, input: { startAdornment: symbol ? <InputAdornment position="start">{symbol}</InputAdornment> : undefined } }}
               sx={{ flex: 1 }}
             />
             <Button variant="outlined" disabled={busy !== null || parseFloat(limitText) === account.credit_limit} onClick={saveLimit} sx={{ minWidth: 80 }}>

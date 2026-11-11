@@ -61,6 +61,7 @@ import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import LoyaltyOutlinedIcon from '@mui/icons-material/LoyaltyOutlined';
 import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
 import SellOutlinedIcon from '@mui/icons-material/SellOutlined';
 import WarningAmberOutlinedIcon from '@mui/icons-material/WarningAmberOutlined';
 import Switch from '@mui/material/Switch';
@@ -2211,6 +2212,7 @@ function SecurityTab() {
   const [cancel, setCancel] = useState(true);
   const [returns, setReturns] = useState(true);
   const [charges, setCharges] = useState(true);
+  const [zeroStock, setZeroStock] = useState(true);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   // Kept separate from `saving` above — the toggles save themselves the
@@ -2231,15 +2233,24 @@ function SecurityTab() {
         setCancel(Number(c.require_cancel_approval) === 1);
         setReturns(Number(c.require_return_approval ?? 1) === 1);
         setCharges(Number(c.require_charge_approval ?? 1) === 1);
+        setZeroStock(Number(c.allow_zero_stock_sales ?? 1) === 1);
         setLockMinutes(String(c.pos_lock_idle_minutes));
       })
       .finally(() => setLoading(false));
   }, [user?.company_id]);
 
-  async function toggle(field: 'require_item_void_approval' | 'require_cancel_approval' | 'require_return_approval' | 'require_charge_approval', next: boolean) {
+  async function toggle(
+    field: 'require_item_void_approval' | 'require_cancel_approval' | 'require_return_approval' | 'require_charge_approval' | 'allow_zero_stock_sales',
+    next: boolean
+  ) {
     if (!company) return;
-    const setter =
-      field === 'require_item_void_approval' ? setItemVoid : field === 'require_cancel_approval' ? setCancel : field === 'require_return_approval' ? setReturns : setCharges;
+    const setter = {
+      require_item_void_approval: setItemVoid,
+      require_cancel_approval: setCancel,
+      require_return_approval: setReturns,
+      require_charge_approval: setCharges,
+      allow_zero_stock_sales: setZeroStock,
+    }[field];
     // Optimistic, then reconciled from the response — a Switch that waits
     // for the round trip before moving reads as broken/laggy for something
     // this immediate.
@@ -2252,6 +2263,7 @@ function SecurityTab() {
       setCancel(Number(updated.require_cancel_approval) === 1);
       setReturns(Number(updated.require_return_approval ?? 1) === 1);
       setCharges(Number(updated.require_charge_approval ?? 1) === 1);
+      setZeroStock(Number(updated.allow_zero_stock_sales ?? 1) === 1);
       notify('Security settings updated');
     } catch (err) {
       setter(!next);
@@ -2383,6 +2395,34 @@ function SecurityTab() {
             {formError}
           </Alert>
         )}
+      </Paper>
+      </Grid>
+
+      <Grid size={{ xs: 12, md: 6 }} sx={{ display: 'flex' }}>
+      <Paper variant="outlined" sx={{ p: 3, borderRadius: 3, width: '100%' }}>
+        <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', mb: 2 }}>
+          <Inventory2OutlinedIcon color="primary" />
+          <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+            Selling
+          </Typography>
+        </Stack>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
+          What the POS does when the system shows too little stock of an item at the branch.
+        </Typography>
+        <SecurityToggle
+          title="Sell items with no stock"
+          detail={
+            zeroStock
+              ? 'On: the sale goes through and the stock goes below zero, to be recounted. Best while stock counts are still being set up. Recommended on.'
+              : 'Off: the POS refuses an item once the branch has none left in the system. Only turn this off when deliveries are always received and counts are kept accurate.'
+          }
+          checked={zeroStock}
+          disabled={saving}
+          onChange={(v) => toggle('allow_zero_stock_sales', v)}
+        />
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 2.5 }}>
+          Applies to products that track stock. Services and other untracked items can always be sold.
+        </Typography>
       </Paper>
       </Grid>
 
@@ -3189,8 +3229,9 @@ function TaxSettingsCards({ onRegimeSaved }: { onRegimeSaved: () => void }) {
           {system === 'gst' ? (
             <>
               Tax is calculated exactly as before — a percentage, inclusive or exclusive — and is labelled{' '}
-              <strong>GST</strong>. The Philippine BIR line indicators (V / E / Z / N) and the Vatable, VAT-Exempt and
-              Zero-Rated receipt breakdown are hidden, because they have no GST equivalent. The Philippine-only parts of the
+              <strong>GST</strong>. With tax switched on, receipts and quotations show a <strong>Sales Tax</strong> line, and
+              purchase orders add Sales Tax on top of their costs. The Philippine BIR line indicators (V / E / Z / N) and the
+              Vatable, VAT-Exempt and Zero-Rated receipt breakdown are hidden, because they have no GST equivalent. The Philippine-only parts of the
               system are hidden too: Senior Citizen, PWD and 5% BNPC discounts, the BIR Sales Book, Returns &amp; voids book
               and SC/PWD register, and the BIR answers in the Help Center.
             </>

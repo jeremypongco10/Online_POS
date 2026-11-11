@@ -10,6 +10,7 @@ import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
 import { useColorScheme } from '@mui/material/styles';
 import { keyframes } from '@emotion/react';
 import { useAuth } from './auth/AuthContext';
+import { IDLE_MINUTES } from './auth/sessionTimeout';
 import { ApiError } from './api/client';
 import { ThemeToggle } from './ThemeToggle';
 import logoLight from './assets/logo.png';
@@ -36,7 +37,7 @@ const HIGHLIGHTS = [
 ];
 
 export function Login() {
-  const { login, sessionExpired } = useAuth();
+  const { login, sessionExpired, sessionEndReason } = useAuth();
   const { mode, systemMode } = useColorScheme();
   const resolvedMode = mode === 'system' ? systemMode : mode;
   // The form side follows the app's own light/dark setting, but the
@@ -110,7 +111,7 @@ export function Login() {
           <Box
             component="img"
             src={logoDark}
-            alt="Execute IT POS System"
+            alt="Execute POS Systems"
             sx={{ height: 44, width: 'auto', display: 'block', mb: 5, animation: `${fadeUp} 0.7s ease-out both` }}
           />
           <Typography
@@ -179,7 +180,7 @@ export function Login() {
             boxShadow: '0 20px 48px rgba(16, 24, 40, 0.16), 0 4px 12px rgba(16, 24, 40, 0.08)',
           }}
         >
-          <Box component="img" src={formLogo} alt="Execute IT POS System" sx={{ height: 32, width: 'auto', display: { xs: 'block', md: 'none' }, mb: 3 }} />
+          <Box component="img" src={formLogo} alt="Execute POS Systems" sx={{ height: 32, width: 'auto', display: { xs: 'block', md: 'none' }, mb: 3 }} />
           <Typography variant="h5" sx={{ fontWeight: 700, letterSpacing: '-0.01em' }} gutterBottom>
             Welcome back
           </Typography>
@@ -187,7 +188,15 @@ export function Login() {
             Sign in to your POS account
           </Typography>
           <Stack spacing={2.5}>
-            {sessionExpired && <Alert severity="warning">Your session expired. Please sign in again.</Alert>}
+            {sessionExpired && (
+              <Alert severity="warning">
+                {sessionEndReason === 'idle'
+                  ? `You were signed out after ${IDLE_MINUTES} minutes without activity. Please sign in again.`
+                  : sessionEndReason === 'limit'
+                    ? 'Your session reached its 12-hour limit. Please sign in again.'
+                    : 'Your session expired. Please sign in again.'}
+              </Alert>
+            )}
             <TextField
               label="Email or Username"
               value={identifier}

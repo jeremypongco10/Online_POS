@@ -48,8 +48,8 @@ $routes->group('api/v1', ['namespace' => 'App\Controllers\Api\V1'], static funct
         $routes->group('stores', static function (RouteCollection $routes) {
             // Read-only, and already narrowed to the caller's own branches: any role
             // that works in a branch-based screen may list them (see PermissionFilter).
-            $routes->get('', 'StoresController::index', ['filter' => 'permission:stores.view,purchases.view,inventory.view,returns.view,cash-sessions.view,readings.view,reports.view,dashboard.view,products.view,sales.create']);
-            $routes->get('(:num)', 'StoresController::show/$1', ['filter' => 'permission:stores.view,purchases.view,inventory.view,returns.view,cash-sessions.view,readings.view,reports.view,dashboard.view,products.view,sales.create']);
+            $routes->get('', 'StoresController::index', ['filter' => 'permission:stores.view,purchases.view,inventory.view,inventory.count,returns.view,cash-sessions.view,readings.view,reports.view,dashboard.view,products.view,sales.create']);
+            $routes->get('(:num)', 'StoresController::show/$1', ['filter' => 'permission:stores.view,purchases.view,inventory.view,inventory.count,returns.view,cash-sessions.view,readings.view,reports.view,dashboard.view,products.view,sales.create']);
             $routes->get('(:num)/users', 'StoresController::users/$1', ['filter' => 'permission:stores.view']);
             // Gated on sales.create (not stores.view) since this is what a
             // cashier's POS screen calls to populate a bagger picker.
@@ -103,6 +103,8 @@ $routes->group('api/v1', ['namespace' => 'App\Controllers\Api\V1'], static funct
             $routes->put('(:num)', 'ProductsController::update/$1', ['filter' => 'permission:products.update']);
             $routes->delete('(:num)', 'ProductsController::delete/$1', ['filter' => 'permission:products.delete']);
             $routes->get('(:num)/prices', 'ProductsController::prices/$1', ['filter' => 'permission:products.view']);
+            $routes->get('(:num)/minimum-stock', 'ProductsController::minimumStock/$1', ['filter' => 'permission:products.view']);
+            $routes->put('(:num)/minimum-stock', 'ProductsController::updateMinimumStock/$1', ['filter' => 'permission:products.create,products.update']);
             $routes->put('(:num)/prices', 'ProductsController::updatePrices/$1', ['filter' => 'permission:products.update']);
             // A store's shared Favorites list (the POS pill). Starring is a
             // product edit; reading it needs no route of its own — it rides
@@ -166,6 +168,36 @@ $routes->group('api/v1', ['namespace' => 'App\Controllers\Api\V1'], static funct
             $routes->post('transfer', 'InventoryController::transfer', ['filter' => 'permission:inventory.transfer']);
         });
 
+        // Physical Inventory — a branch counted bin by bin, kept apart from
+        // the POS stock (see PhysicalInventoriesController). Counters hold
+        // inventory.count; everything else needs inventory.adjust, and a
+        // closed bin is checked for it again inside the controller.
+        $routes->group('bin-locations', static function (RouteCollection $routes) {
+            $routes->get('', 'BinLocationsController::index', ['filter' => 'permission:inventory.view,inventory.count,inventory.adjust']);
+            $routes->post('', 'BinLocationsController::create', ['filter' => 'permission:inventory.adjust']);
+            $routes->post('import', 'BinLocationsController::import', ['filter' => 'permission:inventory.adjust']);
+            $routes->put('(:num)', 'BinLocationsController::update/$1', ['filter' => 'permission:inventory.adjust']);
+            $routes->delete('(:num)', 'BinLocationsController::delete/$1', ['filter' => 'permission:inventory.adjust']);
+        });
+
+        $routes->group('physical-inventories', static function (RouteCollection $routes) {
+            $routes->get('', 'PhysicalInventoriesController::index', ['filter' => 'permission:inventory.view,inventory.count']);
+            $routes->get('(:num)', 'PhysicalInventoriesController::show/$1', ['filter' => 'permission:inventory.view,inventory.count']);
+            $routes->get('(:num)/bins', 'PhysicalInventoriesController::bins/$1', ['filter' => 'permission:inventory.view,inventory.count']);
+            $routes->get('(:num)/bins/(:num)', 'PhysicalInventoriesController::showBin/$1/$2', ['filter' => 'permission:inventory.view,inventory.count']);
+            $routes->get('(:num)/variance', 'PhysicalInventoriesController::variance/$1', ['filter' => 'permission:inventory.adjust']);
+            $routes->post('', 'PhysicalInventoriesController::create', ['filter' => 'permission:inventory.adjust']);
+            $routes->post('(:num)/bins/open', 'PhysicalInventoriesController::openBin/$1', ['filter' => 'permission:inventory.count,inventory.adjust']);
+            $routes->post('(:num)/bins/(:num)/lines', 'PhysicalInventoriesController::addLine/$1/$2', ['filter' => 'permission:inventory.count,inventory.adjust']);
+            $routes->post('(:num)/bins/(:num)/close', 'PhysicalInventoriesController::closeBin/$1/$2', ['filter' => 'permission:inventory.count,inventory.adjust']);
+            $routes->post('(:num)/bins/(:num)/reopen', 'PhysicalInventoriesController::reopenBin/$1/$2', ['filter' => 'permission:inventory.adjust']);
+            $routes->put('(:num)/lines/(:num)', 'PhysicalInventoriesController::updateLine/$1/$2', ['filter' => 'permission:inventory.count,inventory.adjust']);
+            $routes->delete('(:num)/lines/(:num)', 'PhysicalInventoriesController::removeLine/$1/$2', ['filter' => 'permission:inventory.count,inventory.adjust']);
+            $routes->post('(:num)/lines/(:num)/restore', 'PhysicalInventoriesController::restoreLine/$1/$2', ['filter' => 'permission:inventory.count,inventory.adjust']);
+            $routes->post('(:num)/complete', 'PhysicalInventoriesController::complete/$1', ['filter' => 'permission:inventory.adjust']);
+            $routes->post('(:num)/cancel', 'PhysicalInventoriesController::cancel/$1', ['filter' => 'permission:inventory.adjust']);
+        });
+
         $routes->group('stocktakes', static function (RouteCollection $routes) {
             $routes->get('', 'StocktakesController::index', ['filter' => 'permission:inventory.view']);
             $routes->get('summary', 'StocktakesController::summary', ['filter' => 'permission:inventory.view']);
@@ -226,6 +258,7 @@ $routes->group('api/v1', ['namespace' => 'App\Controllers\Api\V1'], static funct
             $routes->get('', 'PurchasesController::index', ['filter' => 'permission:purchases.view']);
             $routes->get('summary', 'PurchasesController::summary', ['filter' => 'permission:purchases.view']);
             $routes->get('suppliers', 'PurchasesController::supplierOptions', ['filter' => 'permission:purchases.view']);
+            $routes->get('open-lines', 'PurchasesController::openLines', ['filter' => 'permission:purchases.view']);
             $routes->get('(:num)', 'PurchasesController::show/$1', ['filter' => 'permission:purchases.view']);
             $routes->get('(:num)/items', 'PurchasesController::items/$1', ['filter' => 'permission:purchases.view']);
             $routes->post('', 'PurchasesController::create', ['filter' => 'permission:purchases.create']);
@@ -242,6 +275,9 @@ $routes->group('api/v1', ['namespace' => 'App\Controllers\Api\V1'], static funct
             // needing the Back Office screen's own permissions.
             $routes->get('', 'QuotationsController::index', ['filter' => 'permission:quotations.view,sales.create']);
             $routes->get('summary', 'QuotationsController::summary', ['filter' => 'permission:quotations.view']);
+            // The POS's Load Quotation: open quotes from every branch (see QuotationsController::posIndex).
+            $routes->get('pos', 'QuotationsController::posIndex', ['filter' => 'permission:sales.create']);
+            $routes->get('pos/(:num)', 'QuotationsController::posShow/$1', ['filter' => 'permission:sales.create']);
             $routes->get('(:num)', 'QuotationsController::show/$1', ['filter' => 'permission:quotations.view,sales.create']);
             $routes->post('', 'QuotationsController::create', ['filter' => 'permission:quotations.manage']);
             $routes->put('(:num)', 'QuotationsController::update/$1', ['filter' => 'permission:quotations.manage']);
@@ -461,6 +497,7 @@ $routes->group('api/v1', ['namespace' => 'App\Controllers\Api\V1'], static funct
             $routes->get('void-log', 'InsightReportsController::voidLog', ['filter' => 'permission:reports.view']);
             $routes->get('cancelled-sales', 'InsightReportsController::cancelledSales', ['filter' => 'permission:reports.view']);
             $routes->get('exchanges', 'InsightReportsController::exchanges', ['filter' => 'permission:reports.view']);
+            $routes->get('quotations', 'InsightReportsController::quotations', ['filter' => 'permission:reports.view']);
             $routes->get('payment-details', 'InsightReportsController::paymentDetails', ['filter' => 'permission:reports.view']);
             $routes->get('cashiers', 'InsightReportsController::cashierOptions', ['filter' => 'permission:reports.view']);
             $routes->get('stock-velocity', 'InsightReportsController::stockVelocity', ['filter' => 'permission:reports.view']);

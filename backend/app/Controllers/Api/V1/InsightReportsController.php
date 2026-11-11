@@ -323,6 +323,83 @@ class InsightReportsController extends ReportsController
     }
 
     /**
+     * GET /api/v1/reports/quotations?store_id=&from=&to=
+     *
+     * Every quotation made in the period (by its quote date), newest first
+     * (latest 2000), with how it ended: `outcome` is converted, open,
+     * expired (still open but past its valid-until date) or cancelled.
+     * A converted quote carries the sale it became — that sale's invoice,
+     * total and branch, which can differ from the quote's when the
+     * customer paid at another branch or changed items at the till — and
+     * how many days it took. The page builds its cards and its by-branch
+     * and by-staff views from these rows.
+     */
+    public function quotations()
+    {
+        $db = Database::connect();
+        $builder = $db->table('quotations q')
+            ->select('q.id, q.quote_number, COALESCE(q.quote_date, DATE(q.created_at)) AS quote_date, q.valid_until, q.status, '
+                . 'q.customer_name, q.store_id, s.name AS store_name, s.code AS store_code, q.user_id, u.name AS created_by_name, '
+                . 'q.total, q.discount_total, q.sent_at, q.converted_at, q.sale_id, '
+                . 'sa.invoice_number, sa.total AS sale_total, sa.store_id AS sale_store_id, ss.name AS sale_store_name, '
+                . '(SELECT COUNT(*) FROM quotation_items qi WHERE qi.quotation_id = q.id) AS item_count', false)
+            ->join('stores s', 's.id = q.store_id', 'left')
+            ->join('users u', 'u.id = q.user_id', 'left')
+            ->join('sales sa', 'sa.id = q.sale_id', 'left')
+            ->join('stores ss', 'ss.id = sa.store_id', 'left')
+            ->where('q.company_id', Services::authContext()->companyId)
+            ->whereIn('q.store_id', $this->scopedStoreIds() ?: [0]);
+        if ($from = $this->request->getGet('from')) {
+            $builder->where('COALESCE(q.quote_date, DATE(q.created_at)) >=', $from);
+        }
+        if ($to = $this->request->getGet('to')) {
+            $builder->where('COALESCE(q.quote_date, DATE(q.created_at)) <=', substr((string) $to, 0, 10));
+        }
+        $quotes = $builder->orderBy('quote_date', 'DESC')->orderBy('q.id', 'DESC')->limit(2000)->get()->getResult();
+
+        $today = date('Y-m-d');
+        $rows = array_map(static function (object $q) use ($today): array {
+            $open = in_array($q->status, ['draft', 'sent'], true);
+            $outcome = match (true) {
+                $q->status === 'converted' => 'converted',
+                $q->status === 'cancelled' => 'cancelled',
+                $open && $q->valid_until !== null && $q->valid_until < $today => 'expired',
+                default => 'open',
+            };
+            $days = null;
+            if ($q->status === 'converted' && $q->converted_at && $q->quote_date) {
+                $days = max(0, (int) floor((strtotime(substr($q->converted_at, 0, 10)) - strtotime($q->quote_date)) / 86400));
+            }
+
+            return [
+                'id' => (int) $q->id,
+                'quote_number' => $q->quote_number,
+                'quote_date' => $q->quote_date,
+                'valid_until' => $q->valid_until,
+                'status' => $q->status,
+                'outcome' => $outcome,
+                'customer_name' => $q->customer_name,
+                'store_id' => (int) $q->store_id,
+                'store_name' => $q->store_name,
+                'store_code' => $q->store_code,
+                'user_id' => $q->user_id === null ? null : (int) $q->user_id,
+                'created_by_name' => $q->created_by_name,
+                'item_count' => (int) $q->item_count,
+                'total' => round((float) $q->total, 2),
+                'discount_total' => round((float) $q->discount_total, 2),
+                'sent_at' => $q->sent_at,
+                'converted_at' => $q->converted_at,
+                'days_to_convert' => $days,
+                'invoice_number' => $q->invoice_number,
+                'sale_total' => $q->sale_total === null ? null : round((float) $q->sale_total, 2),
+                'sale_store_name' => $q->sale_store_id !== null && (int) $q->sale_store_id !== (int) $q->store_id ? $q->sale_store_name : null,
+            ];
+        }, $quotes);
+
+        return $this->ok($rows);
+    }
+
+    /**
      * GET /api/v1/reports/cancelled-sales?store_id=&from=&to=&cashier_id=
      *
      * Every sale cancelled at the POS before payment (Cancel Sale), newest
@@ -432,6 +509,16 @@ class InsightReportsController extends ReportsController
      *  - mode=reorder: items that will run out within `days` (default 14)
      *    at the current pace, or are at/below their reorder level, with a
      *    suggested order that covers the next 30 days.
+     *
+     * The pace is units sold less units returned, over the last 30 days —
+     * or over the days since the item first sold at that branch when that
+     * is shorter (at least 7), so a new branch or a new product isn't
+     * understated by dividing two weeks of sales by 30. Stock already on
+     * an approved purchase order that hasn't been received yet counts
+     * toward the 30 days, so an item that has been ordered drops off the
+     * list instead of being suggested again. Quantities on draft orders
+     * come back as `in_draft` — shown beside the suggestion, not taken off
+     * it, since a draft may never be approved.
      */
     public function stockVelocity()
     {
@@ -442,7 +529,7 @@ class InsightReportsController extends ReportsController
         $since30 = date('Y-m-d H:i:s', strtotime('-30 days'));
 
         $velocity = $db->table('sale_items si')
-            ->select('si.product_id, sa.store_id, MAX(sa.sale_date) AS last_sold, '
+            ->select('si.product_id, sa.store_id, MAX(sa.sale_date) AS last_sold, MIN(sa.sale_date) AS first_sold, '
                 . 'SUM(CASE WHEN sa.sale_date >= ' . $db->escape($since30) . ' THEN si.quantity ELSE 0 END) AS sold_30', false)
             ->join('sales sa', 'sa.id = si.sale_id')
             ->where('sa.status', 'completed')
@@ -465,6 +552,28 @@ class InsightReportsController extends ReportsController
             ->where('p.track_inventory', 1)
             ->whereIn('i.store_id', $storeIds);
 
+        if ($mode === 'reorder') {
+            $returned = $db->table('return_items ri')
+                ->select('ri.product_id, r.store_id, SUM(ri.quantity) AS returned_30', false)
+                ->join('returns r', 'r.id = ri.return_id')
+                ->where('r.status', 'completed')
+                ->where('r.return_date >=', $since30)
+                ->whereIn('r.store_id', $storeIds)
+                ->groupBy('ri.product_id, r.store_id')
+                ->getCompiledSelect();
+            $onOrder = $db->table('purchase_order_items poi')
+                ->select("poi.product_id, po.store_id, SUM(CASE WHEN po.status = 'approved' THEN poi.quantity - COALESCE(poi.received_quantity, 0) ELSE 0 END) AS on_order, "
+                    . "SUM(CASE WHEN po.status = 'draft' THEN poi.quantity ELSE 0 END) AS in_draft", false)
+                ->join('purchase_orders po', 'po.id = poi.purchase_order_id')
+                ->whereIn('po.status', ['approved', 'draft'])
+                ->whereIn('po.store_id', $storeIds)
+                ->groupBy('poi.product_id, po.store_id')
+                ->getCompiledSelect();
+            $builder->select('v.first_sold, COALESCE(rt.returned_30, 0) AS returned_30, COALESCE(oo.on_order, 0) AS on_order, COALESCE(oo.in_draft, 0) AS in_draft', false)
+                ->join("({$returned}) rt", 'rt.product_id = i.product_id AND rt.store_id = i.store_id', 'left')
+                ->join("({$onOrder}) oo", 'oo.product_id = i.product_id AND oo.store_id = i.store_id', 'left');
+        }
+
         if ($mode === 'slow') {
             $cutoff = date('Y-m-d H:i:s', strtotime("-{$days} days"));
             $rows = $builder->where('i.quantity >', 0)
@@ -481,30 +590,51 @@ class InsightReportsController extends ReportsController
 
         $rows = $builder->groupStart()
             ->where('COALESCE(v.sold_30, 0) > 0', null, false)
-            ->orWhere('i.quantity <= i.reorder_level', null, false)
+            ->orWhere('(i.reorder_level > 0 AND i.quantity <= i.reorder_level)', null, false)
             ->groupEnd()
             ->get()->getResult();
 
         $out = [];
+        $now = time();
         foreach ($rows as $row) {
-            $perDay = (float) $row->sold_30 / 30;
+            // Days of selling the pace is measured over: 30, or since the
+            // first sale here when that's more recent — but at least 7, so
+            // one sale yesterday isn't read as a pace for the month.
+            $window = 30;
+            if ($row->first_sold) {
+                $window = min(30.0, max(7.0, ($now - strtotime($row->first_sold)) / 86400));
+            }
+            $netSold = max(0.0, (float) $row->sold_30 - (float) $row->returned_30);
+            $perDay = $netSold / $window;
+            // Below zero on hand means more was sold than was ever recorded
+            // coming in — the shelf is empty either way, so it counts as 0.
             $qty = (float) $row->quantity;
-            $cover = $perDay > 0 ? max(0, $qty) / $perDay : null;
-            $atLevel = $qty <= (float) $row->reorder_level;
+            $onHand = max(0.0, $qty);
+            $onOrder = max(0.0, (float) $row->on_order);
+            $cover = $perDay > 0 ? $onHand / $perDay : null;
+            // A level of 0 means no minimum at this branch: only selling
+            // can put the item on the list then.
+            $atLevel = (float) $row->reorder_level > 0 && $qty <= (float) $row->reorder_level;
             if (! $atLevel && ($cover === null || $cover >= $days)) {
                 continue;
             }
-            // Enough for the next 30 days of selling, and at least back above the reorder level.
+            // Enough for the next 30 days of selling, and at least back above
+            // the reorder level, less what is already on its way.
             $target = max(ceil($perDay * 30), (float) $row->reorder_level + 1);
             $row->per_day = round($perDay, 2);
             $row->days_cover = $cover === null ? null : round($cover, 1);
-            $row->suggested_qty = max(0, (int) ceil($target - max(0, $qty)));
+            $row->on_order = round($onOrder, 2);
+            // Shown, not subtracted: a draft may never be approved.
+            $row->in_draft = round((float) $row->in_draft, 2);
+            $row->suggested_qty = max(0, (int) ceil($target - $onHand - $onOrder));
             $row->suggested_cost = round($row->suggested_qty * (float) $row->cost_price, 2);
             if ($row->suggested_qty > 0) {
                 $out[] = $row;
             }
         }
-        usort($out, static fn ($a, $b) => ($a->days_cover ?? -1) <=> ($b->days_cover ?? -1));
+        // Empty shelves first, then whatever runs out soonest; items listed
+        // only for being at their reorder level (no recent sales) last.
+        usort($out, static fn ($a, $b) => [(float) $a->quantity > 0, $a->days_cover ?? PHP_INT_MAX] <=> [(float) $b->quantity > 0, $b->days_cover ?? PHP_INT_MAX]);
 
         return $this->ok(array_slice($out, 0, 1000));
     }

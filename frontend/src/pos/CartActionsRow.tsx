@@ -15,6 +15,7 @@ import RemoveShoppingCartOutlinedIcon from '@mui/icons-material/RemoveShoppingCa
 import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import AssignmentReturnOutlinedIcon from '@mui/icons-material/AssignmentReturnOutlined';
 import CancelOutlinedIcon from '@mui/icons-material/CancelOutlined';
+import RequestQuoteOutlinedIcon from '@mui/icons-material/RequestQuoteOutlined';
 
 interface Props {
   customer: Customer | null;
@@ -30,6 +31,8 @@ interface Props {
   onReprintReceipt: () => void;
   /** Opens VoidItemDialog — finding a line by SKU/barcode/name, then a quantity, is that dialog's own job; this row only opens it. */
   onVoidItemSearch: () => void;
+  /** Opens LoadQuoteDialog. Absent while there's no open drawer to ring a quote up on. */
+  onLoadQuote?: () => void;
 }
 
 /**
@@ -384,6 +387,7 @@ export function CartActionsRow({
   onReturn,
   onReprintReceipt,
   onVoidItemSearch,
+  onLoadQuote,
 }: Props) {
   // Owned here rather than in PosScreen so this row stays self-contained;
   // F1 reaches it by DOM-clicking the button below, the same way the other
@@ -449,7 +453,7 @@ export function CartActionsRow({
       <ActionButton
         id="pos-action-bagger"
         icon={<ShoppingBagOutlinedIcon />}
-        label="Bagger"
+        label="Salesman"
         keyLabel="F4"
         tint={POS_ACTION_TINTS.bagger}
         onClick={onOpenBagger}
@@ -526,6 +530,21 @@ export function CartActionsRow({
             tint={POS_ACTION_TINTS.return}
             onClick={onReturn}
           />
+
+          {/* A quote only loads into an empty sale (PosScreen's
+              handleLoadQuote), so it lives here with the empty-cart
+              actions and drops out once a customer or bagger starts one.
+              No key: F1–F11 are all taken. Scanning the barcode on the
+              printed quote does the same without opening the dialog. */}
+          {onLoadQuote && !saleStarted && (
+            <ActionButton
+              id="pos-action-quotation"
+              icon={<RequestQuoteOutlinedIcon />}
+              label="Quotation"
+              tint={POS_ACTION_TINTS.quotation}
+              onClick={onLoadQuote}
+            />
+          )}
         </>
       )}
 

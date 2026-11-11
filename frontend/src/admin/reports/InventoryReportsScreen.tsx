@@ -81,7 +81,7 @@ const INFO: Record<ReportType, { title: string; description: string }> = {
   movement: { title: 'Movement summary', description: 'Stock in and out for the period, by kind of movement.' },
   adjustments: { title: 'Stock adjustments', description: 'Every manual correction: counts, damages, expiries and the reasons given.' },
   transfers: { title: 'Stock transfers', description: 'Stock moved between branches, in and out.' },
-  reorder: { title: 'Reorder suggestions', description: 'What will run out soon at the pace it sells, and how much to order to cover the next 30 days.' },
+  reorder: { title: 'Reorder suggestions', description: 'What will run out soon at the pace it sells, and how much more to order to cover the next 30 days — after what is already on approved purchase orders.' },
   slow: { title: 'Slow-moving stock', description: "Stock on your shelves that hasn't sold in a while, and the money tied up in it." },
   purchases: { title: 'Purchases by supplier', description: 'What you ordered from each supplier, what has arrived, and how long deliveries take.' },
 };
@@ -312,6 +312,21 @@ export function InventoryReportsScreen() {
                   {num(x.quantity) <= 0 ? 'Out now' : x.days_cover === null || x.days_cover === undefined ? 'At reorder level' : `${x.days_cover} days`}
                 </Typography>
               ),
+            },
+            { key: 'on_order', label: 'On order', kind: 'number', value: (x: StockVelocityRow) => x.on_order ?? 0, render: (x: StockVelocityRow) => (num(x.on_order) > 0 ? qtyText(x.on_order) : '—') },
+            {
+              key: 'in_draft',
+              label: 'In draft',
+              kind: 'number',
+              value: (x: StockVelocityRow) => x.in_draft ?? 0,
+              render: (x: StockVelocityRow) =>
+                num(x.in_draft) > 0 ? (
+                  <Typography component="span" variant="body2" sx={{ color: 'warning.main', fontWeight: 700 }} title="On a draft purchase order not yet approved — approve or cancel it rather than ordering again">
+                    {qtyText(x.in_draft)}
+                  </Typography>
+                ) : (
+                  '—'
+                ),
             },
             { key: 'suggested_qty', label: 'Order', kind: 'number', render: (x: StockVelocityRow) => <b>{qtyText(x.suggested_qty)}</b> },
             { key: 'suggested_cost', label: 'At cost', kind: 'money' },

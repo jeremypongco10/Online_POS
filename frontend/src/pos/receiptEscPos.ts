@@ -1,7 +1,7 @@
 import type { PaymentMethodOption, Receipt } from '../api/types';
 import { EscPosBuilder, RECEIPT_WIDTH } from './escpos';
 import { combineReceiptItems, formatMoney, receiptQty, TAX_INDICATOR_LABELS } from './format';
-import { currencySymbol, showsBirDetail, taxLabel } from '../regional';
+import { currencySymbol, showsBirDetail, taxLabel, taxLineLabel } from '../regional';
 import { discountTypeLabel } from './discountTypes';
 import { METHOD_LABELS } from './PaymentPanel';
 
@@ -35,11 +35,7 @@ export function buildReceiptEscPos(
 ): Uint8Array {
   const tax = taxLabel(taxSystem);
   const showBir = showsBirDetail(taxSystem);
-  // currencySymbol(null) falls back to '₱' unconditionally (its own
-  // documented default) — passing the real currency matters here even
-  // though the peso sign itself gets sanitized to 'P' on the wire, since
-  // a PGK company's symbol is 'K', which is already plain ASCII and would
-  // NOT be caught by that same substitution.
+  // Empty today — amounts print as plain numbers (see currencySymbol).
   const symbol = currencySymbol(currency);
   const methodLabel = (code: string) => methods.find((m) => m.code === code)?.name ?? METHOD_LABELS[code] ?? code;
 
@@ -79,7 +75,7 @@ export function buildReceiptEscPos(
   if (receipt.transaction_no !== null) p.twoCol('Transaction #', receipt.transaction_no);
   p.twoCol('Date', receipt.date);
   p.twoCol('Cashier', receipt.cashier ?? '-');
-  if (receipt.bagger) p.twoCol('Bagger', receipt.bagger);
+  if (receipt.bagger) p.twoCol('Salesman', receipt.bagger);
   if (receipt.customer) p.twoCol('Customer', receipt.customer);
   if (receipt.loyalty_card_number) p.twoCol('Loyalty Card', receipt.loyalty_card_number);
   if (receipt.discount_holder_name) p.twoCol('SC/PWD Name', receipt.discount_holder_name);
@@ -126,7 +122,9 @@ export function buildReceiptEscPos(
   p.twoCol('Subtotal', formatMoney(parseFloat(receipt.subtotal)));
   p.twoCol('Discount', `-${formatMoney(parseFloat(receipt.discount_total))}`);
 
-  if (receipt.show_bir_details) {
+  // GST: one Sales Tax line whenever the sale carried tax (see ReceiptModal).
+  if (!showBir && receipt.vat_amount > 0) p.twoCol(taxLineLabel(taxSystem), formatMoney(receipt.vat_amount));
+  if (showBir && receipt.show_bir_details) {
     if (receipt.vatable_sales > 0) p.twoCol(`${tax}able Sales`, formatMoney(receipt.vatable_sales));
     if (receipt.vat_amount > 0) p.twoCol(tax, formatMoney(receipt.vat_amount));
     if (showBir && receipt.vat_exempt_amount > 0) p.twoCol('VAT Exempt', formatMoney(receipt.vat_exempt_amount));

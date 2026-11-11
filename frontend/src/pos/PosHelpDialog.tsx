@@ -27,6 +27,7 @@ import TouchAppOutlinedIcon from '@mui/icons-material/TouchAppOutlined';
 import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined';
 import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
 import { POS_SHORTCUTS, type PosShortcutGroup } from './posShortcuts';
+import RequestQuoteOutlinedIcon from '@mui/icons-material/RequestQuoteOutlined';
 import { POS_ACCENT, POS_ACTION_TINTS } from './format';
 import { IS_TOUCH } from '../isTouch';
 
@@ -39,9 +40,9 @@ const GROUP_LABELS: Record<PosShortcutGroup, string> = {
 
 /**
  * The two columns, split by row count rather than by meaning — Finding
- * (6 rows) takes the left along with Past sales (2), and This sale (9,
- * since Void Item joined it as its own row) takes the right along with
- * Terminal (1): 8 rows a side versus 10. Not perfectly even — This sale
+ * (6 rows) takes the left along with Past sales (3, since Quotation
+ * joined it), and This sale (9, since Void Item joined it as its own row)
+ * takes the right along with Terminal (1): 9 rows a side versus 10. Not perfectly even — This sale
  * genuinely has more in it than Finding does — but close enough that
  * neither column runs meaningfully longer than the other on a normal
  * till screen. Same reasoning, and the same shape, as DiscountDialog's
@@ -83,12 +84,13 @@ const KEY_FACE: Record<string, { icon: ReactNode; color: string }> = {
   Help: { icon: <HelpOutlineIcon />, color: POS_ACTION_TINTS.shortcuts },
   'Search products': { icon: <SearchIcon />, color: POS_ACTION_TINTS.search },
   Customer: { icon: <PersonAddAlt1OutlinedIcon />, color: POS_ACTION_TINTS.customer },
-  Bagger: { icon: <Inventory2OutlinedIcon />, color: POS_ACTION_TINTS.bagger },
+  Salesman: { icon: <Inventory2OutlinedIcon />, color: POS_ACTION_TINTS.bagger },
   Discount: { icon: <SellOutlinedIcon />, color: POS_ACTION_TINTS.discount },
   Hold: { icon: <PauseCircleOutlineIcon />, color: POS_ACTION_TINTS.hold },
   'Void Item': { icon: <BlockOutlinedIcon />, color: POS_ACTION_TINTS.voidItem },
   'Reprint receipt': { icon: <ReceiptLongOutlinedIcon />, color: POS_ACTION_TINTS.reprint },
   Return: { icon: <AssignmentReturnOutlinedIcon />, color: POS_ACTION_TINTS.return },
+  Quotation: { icon: <RequestQuoteOutlinedIcon />, color: POS_ACTION_TINTS.quotation },
   'Cancel Sale': { icon: <CancelOutlinedIcon />, color: POS_ACTION_TINTS.cancel },
   'Select cart line': { icon: <ShoppingCartOutlinedIcon />, color: POS_ACTION_TINTS.cart },
   Pay: { icon: <CreditCardOutlinedIcon />, color: POS_ACTION_TINTS.pay },

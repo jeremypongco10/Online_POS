@@ -30,9 +30,13 @@ interface Props {
   onReturn: () => void;
   onReprintReceipt: () => void;
   onVoidItemSearch: () => void;
+  /** Forwarded to CartActionsRow's Quotation button. */
+  onLoadQuote?: () => void;
   /** Forwarded straight through to ProductSearch, which portals its search field and category/view controls into PosHeader. See that component for why the state stays put while only the DOM moves. */
   searchPortalTarget?: HTMLElement | null;
   controlsPortalTarget?: HTMLElement | null;
+  /** Forwarded to ProductSearch: a scanned "QT-" quotation number. */
+  onQuoteScan?: (quoteNumber: string) => Promise<boolean>;
 }
 
 /** Left panel: category/search-driven product browsing. Session-level chrome (store/register context, the account menu) lives in ReceiptPanel's letterhead instead, leaving this panel to do one job. Customer, Bagger, and the cart-state-dependent actions sit in the Actions row pinned below the product list — see CartActionsRow. */
@@ -52,8 +56,10 @@ export function ProductBrowser({
   onReturn,
   onReprintReceipt,
   onVoidItemSearch,
+  onLoadQuote,
   searchPortalTarget,
   controlsPortalTarget,
+  onQuoteScan,
 }: Props) {
   const [customerDialogOpen, setCustomerDialogOpen] = useState(false);
   const [baggerDialogOpen, setBaggerDialogOpen] = useState(false);
@@ -75,6 +81,7 @@ export function ProductBrowser({
             onAdd={onAdd}
             searchPortalTarget={searchPortalTarget}
             controlsPortalTarget={controlsPortalTarget}
+            onQuoteScan={onQuoteScan}
           />
         </Box>
 
@@ -99,6 +106,7 @@ export function ProductBrowser({
             onReturn={onReturn}
             onReprintReceipt={onReprintReceipt}
             onVoidItemSearch={onVoidItemSearch}
+            onLoadQuote={onLoadQuote}
           />
         </Box>
       </Stack>
@@ -145,7 +153,7 @@ export function ProductBrowser({
         slotProps={{ transition: { onEntered: () => document.getElementById('bagger-filter-input')?.focus() } }}
       >
         <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          Bagger
+          Salesman
           <IconButton size="small" onClick={() => setBaggerDialogOpen(false)} aria-label="Close">
             <CloseIcon fontSize="small" />
           </IconButton>

@@ -17,6 +17,8 @@ class PermissionSeeder extends Seeder
 
         'inventory.view' => ['View Inventory', 'Can view stock levels'],
         'inventory.adjust' => ['Adjust Inventory', 'Can make manual stock adjustments'],
+        // Physical Inventory counters: open, scan and close bins only (see CreatePhysicalInventory).
+        'inventory.count' => ['Count Stock', 'Can open, scan and close bins in a physical inventory count'],
         'inventory.transfer' => ['Transfer Inventory', 'Can transfer stock between stores'],
 
         'sales.create' => ['Create Sales', 'Can ring up new sales'],

@@ -180,6 +180,12 @@ export function buildPurchaseOrderHtml(po: PurchaseOrderDetail, currency: string
       ${po.notes ? `<h3>Notes</h3><div>${esc(po.notes)}</div>` : ''}
     </div>
     <div class="totals">
+      ${
+        // Only a GST order carries tax (added on top of the costs) — see PurchasesController.
+        num(po.tax_total) > 0
+          ? `<div><span>Subtotal</span><span>${money(po.subtotal)}</span></div><div><span>Sales Tax</span><span>${money(po.tax_total)}</span></div>`
+          : ''
+      }
       <div class="grand"><span>Total</span><span>${money(po.total)}</span></div>
     </div>
   </div>

@@ -42,7 +42,7 @@ final class UserCreateTest extends CIUnitTestCase
         $this->companyId = (int) model(CompanyModel::class)->insert(['trade_name' => "User Create Test Co {$suffix}"], true);
         $this->storeId = (int) model(StoreModel::class)->insert(['company_id' => $this->companyId, 'name' => 'UCT Store', 'code' => "UCT-{$suffix}"], true);
         $this->cashierRoleId = (int) model(RoleModel::class)->insert(['company_id' => $this->companyId, 'name' => 'Cashier', 'is_system' => 0], true);
-        $this->baggerRoleId = (int) model(RoleModel::class)->insert(['company_id' => $this->companyId, 'name' => 'Bagger', 'is_system' => 0], true);
+        $this->baggerRoleId = (int) model(RoleModel::class)->insert(['company_id' => $this->companyId, 'name' => 'Salesman', 'is_system' => 0], true);
 
         $callerRoleId = (int) model(RoleModel::class)->insert(['company_id' => $this->companyId, 'name' => 'Test Admin', 'is_system' => 0], true);
         // email is spelled out explicitly here (rather than relying on the

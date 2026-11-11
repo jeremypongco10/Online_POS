@@ -37,10 +37,10 @@ import { ChatPanel } from './ChatPanel';
 import { HelpPanel } from '../help/HelpPanel';
 import type { FaqCategory } from '../help/faqData';
 import { ChangePasswordModal } from '../ChangePasswordModal';
-import { IconBox, IconCash, IconChart, IconClipboard, IconFileText, IconLayers, IconSettings, IconRotate, IconShield, IconTruck, IconUsers } from './icons';
+import { IconBox, IconCash, IconChart, IconClipboard, IconFileText, IconLayers, IconScan, IconSettings, IconRotate, IconShield, IconTruck, IconUsers } from './icons';
 import logoDark from '../assets/logo-dark.png';
 
-export type AdminSection = 'dashboard' | 'products' | 'inventory' | 'purchasing' | 'customers' | 'quotations' | 'returns' | 'cash' | 'team' | 'reports' | 'settings';
+export type AdminSection = 'dashboard' | 'products' | 'inventory' | 'physical-inventory' | 'purchasing' | 'customers' | 'quotations' | 'returns' | 'cash' | 'team' | 'reports' | 'settings';
 
 interface NavItem {
   section: AdminSection;
@@ -58,6 +58,8 @@ export const ADMIN_NAV_PERMISSIONS = [
   'products.view',
   'categories.view',
   'inventory.view',
+  // A counter who only counts bins still needs the Back Office for it.
+  'inventory.count',
   'customers.view',
   'suppliers.view',
   'purchases.view',
@@ -78,6 +80,7 @@ const HELP_TOPIC: Record<AdminSection, FaqCategory> = {
   dashboard: 'Dashboard',
   products: 'Products',
   inventory: 'Inventory',
+  'physical-inventory': 'Physical Inventory',
   purchasing: 'Purchasing',
   customers: 'Customers',
   quotations: 'Quotations',
@@ -109,6 +112,13 @@ const NAV_ITEMS: NavItem[] = [
     description: 'Track stock levels, adjustments, and transfers between stores.',
     permissions: ['inventory.view'],
     icon: IconLayers,
+  },
+  {
+    section: 'physical-inventory',
+    label: 'Physical Inventory',
+    description: 'Count a whole branch bin by bin, kept apart from the POS stock: count sheets, audit, count progress and the variance report.',
+    permissions: ['inventory.view', 'inventory.count', 'inventory.adjust'],
+    icon: IconScan,
   },
   {
     section: 'purchasing',
@@ -179,7 +189,7 @@ const NAV_ITEMS: NavItem[] = [
 const NAV_GROUPS: { label: string; sections: AdminSection[] }[] = [
   { label: 'Overview', sections: ['dashboard'] },
   { label: 'Reports', sections: ['reports'] },
-  { label: 'Operations', sections: ['products', 'inventory', 'purchasing', 'customers', 'quotations', 'returns', 'cash'] },
+  { label: 'Operations', sections: ['products', 'inventory', 'physical-inventory', 'purchasing', 'customers', 'quotations', 'returns', 'cash'] },
   { label: 'Administration', sections: ['team', 'settings'] },
 ];
 
@@ -307,7 +317,7 @@ export function AdminLayout({ section, onSectionChange, onBackToPos, children }:
     <Box
       component="img"
       src={logo}
-      alt="Execute IT"
+      alt="Execute POS Systems"
       sx={{ height: { xs: 22, md: 26 }, width: 'auto', display: 'block', flexShrink: 0 }}
     />
   );
