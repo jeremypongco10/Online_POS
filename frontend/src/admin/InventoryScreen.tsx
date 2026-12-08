@@ -10,6 +10,7 @@ import { InlineSelectFilter } from './InlineSelectFilter';
 import { SectionTabs } from './SectionTabs';
 import { InventoryMovementsScreen } from './InventoryMovementsScreen';
 import { StocktakesScreen } from './StocktakesScreen';
+import { StockTransfersScreen } from './stockTransfers/StockTransfersScreen';
 import { AdjustStockDialog } from './AdjustStockDialog';
 import { TransferStockDialog } from './TransferStockDialog';
 import { ProductStockDrawer } from './ProductStockDrawer';
@@ -50,22 +51,27 @@ import QrCodeScannerOutlinedIcon from '@mui/icons-material/QrCodeScannerOutlined
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { storeLabel } from '../storeLabel';
 
-type InventoryTab = 'stock' | 'cycle-count' | 'movements';
-const TABS: InventoryTab[] = ['stock', 'cycle-count', 'movements'];
+type InventoryTab = 'stock' | 'cycle-count' | 'transfers' | 'movements';
+const TABS: InventoryTab[] = ['stock', 'cycle-count', 'transfers', 'movements'];
 
 export function InventoryScreen() {
-  const [tab, setTab] = useRouteState<InventoryTab>(2, TABS, 'stock', (t) => `/admin/inventory/${t}`);
+  const { hasPermission } = useAuth();
+  const canTransfer = hasPermission('inventory.transfer');
+  const [routeTab, setTab] = useRouteState<InventoryTab>(2, TABS, 'stock', (t) => `/admin/inventory/${t}`);
+  const tab = routeTab === 'transfers' && !canTransfer ? 'stock' : routeTab;
 
   return (
     <div>
       <SectionTabs value={tab} onChange={setTab}>
         <Tab value="stock" label="Stock levels" />
         <Tab value="cycle-count" label="Cycle Count" />
+        {canTransfer && <Tab value="transfers" label="Transfers" />}
         <Tab value="movements" label="Movements" />
       </SectionTabs>
 
       {tab === 'stock' && <StockLevelsScreen />}
       {tab === 'cycle-count' && <StocktakesScreen />}
+      {tab === 'transfers' && <StockTransfersScreen />}
       {tab === 'movements' && <InventoryMovementsScreen />}
     </div>
   );

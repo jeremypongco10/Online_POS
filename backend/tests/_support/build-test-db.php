@@ -92,4 +92,24 @@ if ($stale !== []) {
     }
 }
 
+/**
+ * SplitTransferTransactionType widens inventory_transactions.type to
+ * transfer_in / transfer_out on MySQL only, so SQLite keeps the original
+ * CHECK (…'transfer') and any test that moves stock between branches fails
+ * with "CHECK constraint failed: type". The table is still empty here, so
+ * it is rebuilt with MySQL's list.
+ */
+$movements = $db->query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'inventory_transactions'")->getRowArray();
+if ($movements && str_contains($movements['sql'], "'transfer')")) {
+    $indexes = $db->query("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'inventory_transactions' AND sql IS NOT NULL")->getResultArray();
+    $db->query('PRAGMA foreign_keys = OFF');
+    $db->query('DROP TABLE `inventory_transactions`');
+    $db->query(str_replace("'transfer')", "'transfer_in','transfer_out')", $movements['sql']));
+    foreach ($indexes as $index) {
+        $db->query($index['sql']);
+    }
+    $db->query('PRAGMA foreign_keys = ON');
+    echo "Widened inventory_transactions.type to transfer_in / transfer_out\n";
+}
+
 echo "Built {$dbFile}\n";

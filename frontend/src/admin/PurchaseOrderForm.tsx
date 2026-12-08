@@ -35,6 +35,8 @@ import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined
 import PersonOutlineOutlinedIcon from '@mui/icons-material/PersonOutlineOutlined';
 import { storeLabel } from '../storeLabel';
 import { OpenOrderNote, OpenOrdersAlert, useOpenPoLines } from './openPoLines';
+import { ReorderSuggestionsDialog } from './ReorderSuggestionsDialog';
+import TrendingDownOutlinedIcon from '@mui/icons-material/TrendingDownOutlined';
 
 interface Props {
   open: boolean;
@@ -91,6 +93,7 @@ export function PurchaseOrderForm({ open, poId, poNumber, initial, stores, onClo
   const [highlight, setHighlight] = useState(0);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
 
   // GST with tax on: Sales Tax goes on top of the costs, at each
   // product's own rate — the rates are loaded to preview it here.
@@ -111,6 +114,7 @@ export function PurchaseOrderForm({ open, poId, poNumber, initial, stores, onClo
       setQuery('');
       setResults([]);
       setTriedSubmit(false);
+      setSuggestionsOpen(false);
       clearErrors();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -207,6 +211,15 @@ export function PurchaseOrderForm({ open, poId, poNumber, initial, stores, onClo
     setQuery('');
     setResults([]);
     searchInputRef.current?.focus();
+  }
+
+  /** Lines picked in Reorder suggestions; products already on the order are left as they are. */
+  function addSuggestions(lines: PoLineDraft[]) {
+    setValues((prev) => {
+      const have = new Set(prev.lines.map((l) => l.product_id));
+      return { ...prev, lines: [...prev.lines, ...lines.filter((l) => !have.has(l.product_id))] };
+    });
+    setSuggestionsOpen(false);
   }
 
   function onSearchKeyDown(e: KeyboardEvent<HTMLInputElement>) {
@@ -369,11 +382,27 @@ export function PurchaseOrderForm({ open, poId, poNumber, initial, stores, onClo
 
           {/* ── Items ───────────────────────────────────────────── */}
           <Paper variant="outlined" sx={{ p: 2.25, borderRadius: '14px' }}>
-            <SectionTitle
-              icon={<AddShoppingCartOutlinedIcon sx={{ fontSize: 18 }} />}
-              title={values.lines.length > 0 ? `Items (${values.lines.length})` : 'Items'}
-              hint="Search by name, SKU or barcode. Enter adds the highlighted product."
-            />
+            <Stack direction={{ xs: 'column', sm: 'row' }} sx={{ justifyContent: 'space-between', alignItems: { sm: 'flex-start' }, gap: 1 }}>
+              <SectionTitle
+                icon={<AddShoppingCartOutlinedIcon sx={{ fontSize: 18 }} />}
+                title={values.lines.length > 0 ? `Items (${values.lines.length})` : 'Items'}
+                hint="Search by name, SKU or barcode. Enter adds the highlighted product."
+              />
+              <Tooltip title={missingStore || missingSupplier ? 'Pick the supplier and the branch first' : ''}>
+                <span>
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    startIcon={<TrendingDownOutlinedIcon />}
+                    disabled={missingStore || missingSupplier}
+                    onClick={() => setSuggestionsOpen(true)}
+                    sx={{ whiteSpace: 'nowrap', mb: { xs: 1.5, sm: 0 } }}
+                  >
+                    Add reorder suggestions
+                  </Button>
+                </span>
+              </Tooltip>
+            </Stack>
 
             <Box sx={{ position: 'relative' }}>
               <TextField
@@ -616,6 +645,20 @@ export function PurchaseOrderForm({ open, poId, poNumber, initial, stores, onClo
           </Stack>
         </Stack>
       </form>
+      <ReorderSuggestionsDialog
+        open={suggestionsOpen}
+        storeId={values.store_id}
+        storeName={(() => {
+          const st = stores.find((x) => String(x.id) === values.store_id);
+          return st ? storeLabel(st) : 'this branch';
+        })()}
+        supplierId={values.supplier_id}
+        supplierName={supplier?.name || values.supplier_name || 'this supplier'}
+        existingProductIds={values.lines.map((l) => l.product_id)}
+        currencySymbol={symbol}
+        onClose={() => setSuggestionsOpen(false)}
+        onAdd={addSuggestions}
+      />
     </Modal>
   );
 }

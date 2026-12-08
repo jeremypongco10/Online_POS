@@ -1647,6 +1647,61 @@ export interface BinLocation {
   times_counted: number;
 }
 
+export type StockTransferStatus = 'draft' | 'in_transit' | 'received' | 'cancelled';
+
+/** GET /stock-transfers — many products moved between two branches (TR-000001): sent by one, received by the other. */
+export interface StockTransfer {
+  id: number;
+  reference: string;
+  from_store_id: number;
+  to_store_id: number;
+  from_store_name: string | null;
+  to_store_name: string | null;
+  status: StockTransferStatus;
+  notes: string | null;
+  receive_notes: string | null;
+  created_by_name: string | null;
+  sent_by_name: string | null;
+  received_by_name: string | null;
+  cancelled_by_name: string | null;
+  created_at: string;
+  sent_at: string | null;
+  received_at: string | null;
+  cancelled_at: string | null;
+  line_count: number;
+  units: number;
+  /** Only once received. */
+  units_received: number | null;
+  /** Whether this user works at the sending branch (edit, send, cancel) … */
+  can_send: boolean;
+  /** … and at the receiving one (receive). */
+  can_receive: boolean;
+}
+
+export interface StockTransferItem {
+  id: number;
+  product_id: number;
+  product_name: string;
+  sku: string;
+  barcode: string | null;
+  unit: string | null;
+  decimal_places: number | null;
+  quantity: number;
+  /** Null until received. */
+  received_quantity: number | null;
+  shortage: number | null;
+  /** Drafts only: what the sending branch has now. */
+  available_at_source: number | null;
+}
+
+/** GET /stock-transfers/{id}, and every action's response. */
+export interface StockTransferDetail extends StockTransfer {
+  company_name: string | null;
+  items: StockTransferItem[];
+  /** Only on the receive response. */
+  result?: { units_sent: number; units_received: number; short_lines: number };
+}
+
 export type PhysicalInventoryStatus = 'in_progress' | 'completed' | 'cancelled';
 
 /** GET /physical-inventories — one count of a branch (PI-000001), kept apart from the POS stock. */

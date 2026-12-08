@@ -12,7 +12,7 @@ use RuntimeException;
  *
  * Always cleared (the trading records): sales, returns and refunds,
  * purchase orders, quotations, customer account balances, drawer sessions and cash
- * movements, X/Z readings, stock levels, stock movements, stocktakes and physical inventory counts, loyalty point
+ * movements, X/Z readings, stock levels, stock movements, stocktakes, physical inventory counts and stock transfers, loyalty point
  * history (cards go back to 0 points), the audit trail and Back Office
  * chat. Every invoice, transaction, Z and grand-total counter is rewound;
  * the reset counter on each terminal goes up, so the reset itself stays
@@ -93,6 +93,8 @@ class FullResetService
             $db->table('stocktakes')->whereIn('store_id', $storeIds)->delete();
             // Physical inventory counts — their stock copy, bins and lines go with them.
             $db->table('physical_inventories')->whereIn('store_id', $storeIds)->delete();
+            // Stock transfers between the branches — their lines go with them.
+            $db->table('stock_transfers')->groupStart()->whereIn('from_store_id', $storeIds)->orWhereIn('to_store_id', $storeIds)->groupEnd()->delete();
             $db->table('inventory')->whereIn('store_id', $storeIds)->delete();
             // Numbering back to the start: the next invoice reissues each
             // series' own starting number.

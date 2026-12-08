@@ -158,7 +158,7 @@ export function InventoryMovementsScreen() {
               <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
                 <ReceiptLongOutlinedIcon sx={{ fontSize: 14, color: 'text.secondary' }} />
                 <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                  {m.type === 'transfer_in' ? `From ${m.reference_label}` : m.type === 'transfer_out' ? `To ${m.reference_label}` : m.reference_label}
+                  {m.reference_type === 'transfer' && m.type === 'transfer_in' ? `From ${m.reference_label}` : m.reference_type === 'transfer' && m.type === 'transfer_out' ? `To ${m.reference_label}` : m.reference_label}
                 </Typography>
               </Stack>
             )}

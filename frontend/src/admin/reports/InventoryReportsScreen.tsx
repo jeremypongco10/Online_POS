@@ -21,12 +21,14 @@ import { InlineSelectFilter } from '../InlineSelectFilter';
 import { MOVEMENT_META, type MovementType } from '../inventoryUtils';
 import { MovementTypeBadge } from '../InventoryBadges';
 import { ReportTable } from './ReportTable';
+import { CreatePurchaseOrdersDialog, type ReorderCandidate } from './CreatePurchaseOrdersDialog';
 import { DateRangeBar, ExportButton, ReportHeader, ReportPicker, ShareBar, type ReportOption } from './ReportKit';
 import { defaultRange, exportReport, num, qtyText, sumOf, type DateRange, type ReportColumn } from './reportUtils';
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
+import Tooltip from '@mui/material/Tooltip';
 import AccountBalanceWalletOutlinedIcon from '@mui/icons-material/AccountBalanceWalletOutlined';
 import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
 import WarningAmberOutlinedIcon from '@mui/icons-material/WarningAmberOutlined';
@@ -95,9 +97,10 @@ const PAGE_SIZE = 50;
 
 /** Stock reports — what you hold and what it's worth, and how it moved. */
 export function InventoryReportsScreen() {
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   const notify = useSnackbar();
   const currency = user?.currency;
+  const [poOpen, setPoOpen] = useState(false);
   const symbol = currencySymbol(currency);
   const money = (v: unknown) => `${symbol}${formatMoney(num(v))}`;
 
@@ -553,6 +556,33 @@ export function InventoryReportsScreen() {
 
   const paged = PAGED.includes(reportType);
 
+  // What "Create purchase orders" offers: this branch's rows of the reorder or low-stock list.
+  const orderable = (reportType === 'reorder' || reportType === 'low-stock') && hasPermission('purchases.create');
+  const candidates = useMemo<ReorderCandidate[]>(() => {
+    if (!storeId || (reportType !== 'reorder' && reportType !== 'low-stock')) return [];
+    if (reportType === 'reorder') {
+      return (rows as StockVelocityRow[])
+        .filter((x) => String(x.store_id) === storeId)
+        .map((x) => ({
+          product_id: x.product_id,
+          name: x.product_name,
+          sku: x.sku,
+          on_hand: num(x.quantity),
+          quantity: Math.ceil(num(x.suggested_qty)),
+          note: num(x.in_draft) > 0 ? `${qtyText(x.in_draft)} already on a draft order` : undefined,
+          skip: num(x.in_draft) > 0,
+        }));
+    }
+    // Low stock: enough to get back up to the reorder level, or one reorder level's worth when it sits right on it.
+    return (rows as LowStockRow[])
+      .filter((x) => String(x.store_id) === storeId)
+      .map((x) => {
+        const level = num(x.reorder_level);
+        const short = level - num(x.quantity);
+        return { product_id: x.product_id, name: x.product_name, sku: x.sku, on_hand: num(x.quantity), quantity: Math.max(1, Math.ceil(short > 0 ? short : level)) };
+      });
+  }, [rows, storeId, reportType]);
+
   return (
     <div>
       <ReportPicker groups={GROUPS} value={reportType} onChange={changeReport} />
@@ -584,9 +614,18 @@ export function InventoryReportsScreen() {
             )}
           </Stack>
         )}
-        <Box sx={{ flexShrink: 0, mb: 2 }}>
+        <Stack direction="row" spacing={1} sx={{ flexShrink: 0, mb: 2 }}>
+          {orderable && (
+            <Tooltip title={storeId ? '' : 'Pick a branch first: a purchase order is for one branch'}>
+              <span>
+                <Button variant="contained" startIcon={<AddShoppingCartOutlinedIcon />} onClick={() => setPoOpen(true)} disabled={loading || candidates.length === 0}>
+                  Create purchase orders
+                </Button>
+              </span>
+            </Tooltip>
+          )}
           <ExportButton onExport={onExport} disabled={loading || rows.length === 0} />
-        </Box>
+        </Stack>
       </Stack>
 
       {view.cards && (
@@ -619,6 +658,15 @@ export function InventoryReportsScreen() {
             </Stack>
           ) : undefined
         }
+      />
+      <CreatePurchaseOrdersDialog
+        open={poOpen}
+        storeId={storeId}
+        storeName={storeName ?? ''}
+        source={reportType === 'reorder' ? 'reorder suggestions' : 'low stock'}
+        candidates={candidates}
+        currencySymbol={symbol}
+        onClose={() => setPoOpen(false)}
       />
     </div>
   );

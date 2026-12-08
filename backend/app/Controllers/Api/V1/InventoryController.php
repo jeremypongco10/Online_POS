@@ -374,6 +374,7 @@ class InventoryController extends BaseApiController
             'transfer' => ['stores', 'name'],
             'stocktake' => ['stocktakes', 'reference'],
             'physical_inventory' => ['physical_inventories', 'reference'],
+            'stock_transfer' => ['stock_transfers', 'reference'],
         ];
         $labels = [];
         foreach ($idsByType as $type => $ids) {

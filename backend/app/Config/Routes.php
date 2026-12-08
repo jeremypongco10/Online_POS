@@ -198,6 +198,18 @@ $routes->group('api/v1', ['namespace' => 'App\Controllers\Api\V1'], static funct
             $routes->post('(:num)/cancel', 'PhysicalInventoriesController::cancel/$1', ['filter' => 'permission:inventory.adjust']);
         });
 
+        // Bulk transfers (TR-000001): sent by the source branch, received by
+        // the destination — which side may do what is checked in the controller.
+        $routes->group('stock-transfers', static function (RouteCollection $routes) {
+            $routes->get('', 'StockTransfersController::index', ['filter' => 'permission:inventory.transfer']);
+            $routes->get('(:num)', 'StockTransfersController::show/$1', ['filter' => 'permission:inventory.transfer']);
+            $routes->post('', 'StockTransfersController::create', ['filter' => 'permission:inventory.transfer']);
+            $routes->put('(:num)', 'StockTransfersController::update/$1', ['filter' => 'permission:inventory.transfer']);
+            $routes->post('(:num)/send', 'StockTransfersController::send/$1', ['filter' => 'permission:inventory.transfer']);
+            $routes->post('(:num)/receive', 'StockTransfersController::receive/$1', ['filter' => 'permission:inventory.transfer']);
+            $routes->post('(:num)/cancel', 'StockTransfersController::cancel/$1', ['filter' => 'permission:inventory.transfer']);
+        });
+
         $routes->group('stocktakes', static function (RouteCollection $routes) {
             $routes->get('', 'StocktakesController::index', ['filter' => 'permission:inventory.view']);
             $routes->get('summary', 'StocktakesController::summary', ['filter' => 'permission:inventory.view']);
@@ -259,6 +271,7 @@ $routes->group('api/v1', ['namespace' => 'App\Controllers\Api\V1'], static funct
             $routes->get('summary', 'PurchasesController::summary', ['filter' => 'permission:purchases.view']);
             $routes->get('suppliers', 'PurchasesController::supplierOptions', ['filter' => 'permission:purchases.view']);
             $routes->get('open-lines', 'PurchasesController::openLines', ['filter' => 'permission:purchases.view']);
+            $routes->get('reorder-hints', 'PurchasesController::reorderHints', ['filter' => 'permission:purchases.create']);
             $routes->get('(:num)', 'PurchasesController::show/$1', ['filter' => 'permission:purchases.view']);
             $routes->get('(:num)/items', 'PurchasesController::items/$1', ['filter' => 'permission:purchases.view']);
             $routes->post('', 'PurchasesController::create', ['filter' => 'permission:purchases.create']);
@@ -500,7 +513,7 @@ $routes->group('api/v1', ['namespace' => 'App\Controllers\Api\V1'], static funct
             $routes->get('quotations', 'InsightReportsController::quotations', ['filter' => 'permission:reports.view']);
             $routes->get('payment-details', 'InsightReportsController::paymentDetails', ['filter' => 'permission:reports.view']);
             $routes->get('cashiers', 'InsightReportsController::cashierOptions', ['filter' => 'permission:reports.view']);
-            $routes->get('stock-velocity', 'InsightReportsController::stockVelocity', ['filter' => 'permission:reports.view']);
+            $routes->get('stock-velocity', 'InsightReportsController::stockVelocity', ['filter' => 'permission:reports.view,purchases.create']);
             $routes->get('receivables', 'InsightReportsController::receivables', ['filter' => 'permission:reports.view']);
             $routes->get('returns-by-product', 'InsightReportsController::returnsByProduct', ['filter' => 'permission:reports.view']);
             $routes->get('purchases-by-supplier', 'InsightReportsController::purchasesBySupplier', ['filter' => 'permission:reports.view']);

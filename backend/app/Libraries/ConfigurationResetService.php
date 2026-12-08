@@ -58,6 +58,8 @@ class ConfigurationResetService
             $db->table('quotations')->whereIn('store_id', $storeIds)->delete();
             // Counts before the bins they reference (RESTRICT), then the bins.
             $db->table('physical_inventories')->whereIn('store_id', $storeIds)->delete();
+            // Stock transfers reference two branches (RESTRICT) — their lines go with them.
+            $db->table('stock_transfers')->groupStart()->whereIn('from_store_id', $storeIds)->orWhereIn('to_store_id', $storeIds)->groupEnd()->delete();
             $db->table('bin_locations')->whereIn('store_id', $storeIds)->delete();
             $db->table('inventory')->whereIn('store_id', $storeIds)->delete();
             $db->table('store_product_prices')->whereIn('store_id', $storeIds)->delete();

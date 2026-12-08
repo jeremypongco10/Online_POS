@@ -167,6 +167,63 @@ class PurchasesController extends BaseCrudController
     }
 
     /**
+     * GET /api/v1/purchases/reorder-hints?store_id=&product_ids=1,2,3
+     *
+     * What turning a reorder list into purchase orders needs per product:
+     * the supplier it was last bought from (any branch, latest order that
+     * wasn't cancelled — products carry no supplier of their own) and a
+     * unit cost: the branch's cost price, else that last order's price.
+     * One row per product asked for; last_supplier is null when it has
+     * never been ordered.
+     */
+    public function reorderHints()
+    {
+        $storeId = (int) ($this->request->getGet('store_id') ?? 0);
+        $productIds = array_slice(array_values(array_unique(array_filter(array_map('intval', explode(',', (string) ($this->request->getGet('product_ids') ?? '')))))), 0, 500);
+        $auth = Services::authContext();
+        if ($storeId <= 0 || $productIds === [] || ! $auth->canAccessStore($storeId)) {
+            return $this->ok([]);
+        }
+        $db = Database::connect();
+
+        $costs = [];
+        foreach ($db->table('store_product_prices')->select('product_id, cost_price')->where('store_id', $storeId)->whereIn('product_id', $productIds)->get()->getResult() as $p) {
+            $costs[(int) $p->product_id] = $p->cost_price === null ? null : (float) $p->cost_price;
+        }
+        // The product's tax rate, so the PO form can preview Sales Tax on lines it adds.
+        $taxRates = [];
+        foreach ($db->table('products')->select('id, tax_rate_id')->where('company_id', $auth->companyId)->whereIn('id', $productIds)->get()->getResult() as $p) {
+            $taxRates[(int) $p->id] = $p->tax_rate_id === null ? null : (int) $p->tax_rate_id;
+        }
+        // Newest first, so the first line seen per product is its last order.
+        $last = [];
+        foreach ($db->table('purchase_order_items poi')
+            ->select('poi.product_id, poi.unit_cost, po.supplier_id, sup.name AS supplier_name')
+            ->join('purchase_orders po', 'po.id = poi.purchase_order_id')
+            ->join('suppliers sup', 'sup.id = po.supplier_id')
+            ->where('po.company_id', $auth->companyId)
+            ->where('po.status !=', PurchaseOrderModel::STATUS_CANCELLED)
+            ->where('sup.is_active', 1)
+            ->whereIn('poi.product_id', $productIds)
+            ->orderBy('po.id', 'DESC')
+            ->get()->getResult() as $line) {
+            $last[(int) $line->product_id] ??= $line;
+        }
+
+        return $this->ok(array_map(static function (int $id) use ($costs, $last, $taxRates) {
+            $line = $last[$id] ?? null;
+            $cost = $costs[$id] ?? null;
+
+            return [
+                'product_id' => $id,
+                'unit_cost' => $cost !== null && $cost > 0 ? $cost : ($line ? (float) $line->unit_cost : ($cost ?? 0.0)),
+                'last_supplier' => $line ? ['id' => (int) $line->supplier_id, 'name' => $line->supplier_name] : null,
+                'tax_rate_id' => $taxRates[$id] ?? null,
+            ];
+        }, $productIds));
+    }
+
+    /**
      * GET /api/v1/purchases/suppliers?q=
      * The PO form's supplier picker. Lives here, gated on purchases.view,
      * rather than reusing /suppliers (suppliers.view): a buyer who may
